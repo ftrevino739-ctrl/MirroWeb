@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod connection;
+
 use eframe::egui;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -15,6 +17,7 @@ const APP_NAME: &str = "MirroWeb Host";
 struct HostConfig {
     device_name: String,
     signaling_url: String,
+    host_secret: String,
 }
 
 impl Default for HostConfig {
@@ -22,6 +25,7 @@ impl Default for HostConfig {
         Self {
             device_name: default_device_name(),
             signaling_url: String::new(),
+            host_secret: String::new(),
         }
     }
 }
@@ -121,6 +125,9 @@ struct MirroWebHost {
     preview_info: String,
     capture_pending: bool,
     capture_receiver: Option<Receiver<CaptureResult>>,
+    connection_receiver: Option<Receiver<connection::PairEvent>>,
+    pairing_pending: bool,
+    passcode: String,
 }
 
 impl Default for MirroWebHost {
@@ -133,6 +140,9 @@ impl Default for MirroWebHost {
             preview_info: String::new(),
             capture_pending: false,
             capture_receiver: None,
+            connection_receiver: None,
+            pairing_pending: false,
+            passcode: String::new(),
         }
     }
 }
@@ -146,6 +156,45 @@ impl MirroWebHost {
                 self.status = "Settings saved.".to_owned();
             }
             Err(error) => self.status = error,
+        }
+    }
+
+    fn start_pairing(&mut self, ctx: &egui::Context) {
+        if self.pairing_pending { return; }
+        if let Err(error) = validate_signaling_url(&self.config.signaling_url) {
+            self.status = error;
+            return;
+        }
+        if self.config.signaling_url.trim().is_empty() || self.config.host_secret.trim().is_empty() {
+            self.status = "Set the WSS server and host secret before pairing.".to_owned();
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.connection_receiver = Some(rx);
+        self.pairing_pending = true;
+        self.passcode.clear();
+        self.status = "Requesting a one-time passcode…".to_owned();
+        let url = self.config.signaling_url.clone();
+        let secret = self.config.host_secret.clone();
+        let repaint = ctx.clone();
+        thread::spawn(move || connection::pair_and_wait(&url, &secret, tx, repaint));
+    }
+
+    fn collect_connection(&mut self, ctx: &egui::Context) {
+        let event = self.connection_receiver.as_ref().and_then(|rx| match rx.try_recv() {
+            Ok(event) => Some(event),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(connection::PairEvent::Failed("Connection worker stopped.".into())),
+        });
+        if let Some(event) = event {
+            match event {
+                connection::PairEvent::Passcode(code) => { self.passcode = code; self.status = "Waiting for browser to redeem the code…".into(); }
+                connection::PairEvent::Connected => self.status = "Browser paired. Signaling channel is ready; desktop streaming is not enabled yet.".into(),
+                connection::PairEvent::Failed(error) => { self.status = error; self.pairing_pending = false; self.connection_receiver = None; }
+                connection::PairEvent::Closed => { self.status = "Signaling connection closed.".into(); self.pairing_pending = false; self.connection_receiver = None; }
+            }
+        } else if self.pairing_pending {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
     }
 
@@ -206,6 +255,7 @@ impl MirroWebHost {
 impl eframe::App for MirroWebHost {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.collect_capture(ctx);
+        self.collect_connection(ctx);
 
         egui::CentralPanel::default()
             .frame(
@@ -245,6 +295,10 @@ impl eframe::App for MirroWebHost {
                 }
 
                 ui.add_space(16.0);
+                ui.label("Host secret");
+                ui.add_space(5.0);
+                ui.add(egui::TextEdit::singleline(&mut self.config.host_secret).password(true).desired_width(f32::INFINITY).hint_text("MIRROWEB_HOST_SECRET"));
+                ui.add_space(16.0);
                 ui.label("Signaling server");
                 ui.add_space(5.0);
                 let server_changed = ui
@@ -262,6 +316,17 @@ impl eframe::App for MirroWebHost {
                 ui.small("Use a secure WebSocket address. Leave empty until a server is deployed.");
 
                 ui.add_space(18.0);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.pairing_pending, egui::Button::new("Generate pairing code")).clicked() {
+                        self.start_pairing(ctx);
+                    }
+                    if self.pairing_pending { ui.spinner(); }
+                });
+                if !self.passcode.is_empty() {
+                    ui.add_space(8.0);
+                    ui.heading(&self.passcode);
+                    ui.small("Enter this one-time code in the MirroWeb website. It expires after five minutes.");
+                }
                 if ui.button("Save settings").clicked() {
                     self.save();
                 }
@@ -364,6 +429,7 @@ mod tests {
         let config = HostConfig {
             device_name: "   ".to_owned(),
             signaling_url: String::new(),
+            host_secret: String::new(),
         };
         assert!(save_config(&config).is_err());
     }
