@@ -59,16 +59,8 @@ fn save_config(config: &HostConfig) -> Result<(), String> {
 
     let serialized = serde_json::to_vec_pretty(config)
         .map_err(|error| format!("Could not serialize settings: {error}"))?;
-    let temporary_path = path.with_extension("json.tmp");
-    fs::write(&temporary_path, serialized)
-        .map_err(|error| format!("Could not write settings: {error}"))?;
-
-    if path.exists() {
-        fs::remove_file(&path)
-            .map_err(|error| format!("Could not replace existing settings: {error}"))?;
-    }
-    fs::rename(&temporary_path, &path)
-        .map_err(|error| format!("Could not finish saving settings: {error}"))
+    fs::write(&path, serialized)
+        .map_err(|error| format!("Could not write settings: {error}"))
 }
 
 fn validate_signaling_url(value: &str) -> Result<(), String> {
