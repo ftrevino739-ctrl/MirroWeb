@@ -232,20 +232,32 @@ impl eframe::App for MirroWebHost {
 
                 ui.label("Computer name");
                 ui.add_space(5.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.config.device_name)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("My computer"),
-                );
+                let name_changed = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.config.device_name)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("My computer"),
+                    )
+                    .changed();
+                if name_changed {
+                    self.saved = false;
+                    self.status.clear();
+                }
 
                 ui.add_space(16.0);
                 ui.label("Signaling server");
                 ui.add_space(5.0);
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.config.signaling_url)
-                        .desired_width(f32::INFINITY)
-                        .hint_text("wss://your-signaling-service.example"),
-                );
+                let server_changed = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut self.config.signaling_url)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("wss://your-signaling-service.example"),
+                    )
+                    .changed();
+                if server_changed {
+                    self.saved = false;
+                    self.status.clear();
+                }
                 ui.add_space(5.0);
                 ui.small("Use a secure WebSocket address. Leave empty until a server is deployed.");
 
