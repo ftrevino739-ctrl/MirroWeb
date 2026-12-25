@@ -66,10 +66,32 @@ fn validate_signaling_url(value: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn capture_local_preview(ctx: &egui::Context) -> Result<(egui::TextureHandle, String), String> {
+    let monitors = xcap::Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
+    let monitor = monitors
+        .into_iter()
+        .next()
+        .ok_or_else(|| "No display was detected.".to_owned())?;
+    let image = monitor
+        .capture_image()
+        .map_err(|error| format!("Screen capture failed: {error}"))?;
+
+    let width = image.width();
+    let height = image.height();
+    let color_image = egui::ColorImage::from_rgba_unmultiplied(
+        [width as usize, height as usize],
+        image.as_raw(),
+    );
+    let texture = ctx.load_texture("local-screen-preview", color_image, egui::TextureOptions::LINEAR);
+    Ok((texture, format!("{width} × {height}")))
+}
+
 struct MirroWebHost {
     config: HostConfig,
     status: String,
     saved: bool,
+    preview: Option<egui::TextureHandle>,
+    preview_info: String,
 }
 
 impl Default for MirroWebHost {
@@ -78,6 +100,8 @@ impl Default for MirroWebHost {
             config: load_config(),
             status: "Not connected".to_owned(),
             saved: false,
+            preview: None,
+            preview_info: String::new(),
         }
     }
 }
@@ -147,13 +171,13 @@ impl eframe::App for MirroWebHost {
                 ui.add_space(5.0);
                 ui.small("Use a secure WebSocket address. Leave empty until a server is deployed.");
 
-                ui.add_space(20.0);
+                ui.add_space(18.0);
                 if ui.button("Save settings").clicked() {
                     self.save();
                 }
 
                 if !self.status.is_empty() {
-                    ui.add_space(12.0);
+                    ui.add_space(10.0);
                     let color = if self.saved {
                         egui::Color32::from_rgb(45, 115, 70)
                     } else {
@@ -164,9 +188,38 @@ impl eframe::App for MirroWebHost {
 
                 ui.add_space(20.0);
                 ui.separator();
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    ui.label("Local screen preview");
+                    ui.add_space(8.0);
+                    if ui.button("Capture screen").clicked() {
+                        match capture_local_preview(ctx) {
+                            Ok((texture, dimensions)) => {
+                                self.preview = Some(texture);
+                                self.preview_info = dimensions;
+                            }
+                            Err(error) => self.preview_info = error,
+                        }
+                    }
+                });
+                ui.small("A screenshot is captured only when you press the button. It stays inside this application.");
+                if !self.preview_info.is_empty() {
+                    ui.add_space(8.0);
+                    ui.small(&self.preview_info);
+                }
+                if let Some(texture) = &self.preview {
+                    ui.add_space(8.0);
+                    ui.add(
+                        egui::Image::new(texture)
+                            .max_size(egui::vec2(500.0, 300.0)),
+                    );
+                }
+
+                ui.add_space(20.0);
+                ui.separator();
                 ui.add_space(12.0);
                 ui.label("Remote access is disabled.");
-                ui.small("No passcode is issued and no screen, keyboard, mouse or files are shared until the authenticated pairing service is implemented.");
+                ui.small("No passcode is issued and no screen, keyboard, mouse or files are sent to the web until authenticated pairing is implemented.");
             });
     }
 }
@@ -175,8 +228,8 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(APP_NAME)
-            .with_inner_size([600.0, 510.0])
-            .with_min_inner_size([480.0, 430.0]),
+            .with_inner_size([640.0, 760.0])
+            .with_min_inner_size([500.0, 520.0]),
         ..Default::default()
     };
 
