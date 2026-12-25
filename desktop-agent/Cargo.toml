@@ -1,6 +1,6 @@
 [package]
 name = "mirroweb-host"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Native Rust host for MirroWeb"
 license = "MIT"
@@ -10,4 +10,8 @@ name = "mirroweb-host"
 path = "src/main.rs"
 
 [dependencies]
+dirs = "6"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
