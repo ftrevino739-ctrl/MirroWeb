@@ -12,13 +12,20 @@ jobs:
   web-checks:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check JavaScript syntax
-        run: node --check app.js
-      - name: Verify static entry points
-        run: test -s index.html && test -s styles.css && test -s app.js
+      - run: node --check app.js
+      - run: test -s index.html && test -s styles.css && test -s app.js
+
+  rust-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux graphics dependencies
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check native host
+        working-directory: desktop-agent
+        run: cargo check
