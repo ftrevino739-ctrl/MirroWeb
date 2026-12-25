@@ -82,20 +82,32 @@ fn validate_signaling_url(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-type CaptureResult = Result<(u32, u32, Vec<u8>), String>;
+type CaptureResult = Result<(u32, u32, String, Vec<u8>), String>;
 
 fn capture_screen_data() -> CaptureResult {
     let monitors =
         xcap::Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
     let monitor = monitors
-        .into_iter()
-        .next()
+        .iter()
+        .position(|monitor| monitor.is_primary().unwrap_or(false))
+        .and_then(|index| monitors.into_iter().nth(index))
+        .or_else(|| xcap::Monitor::all().ok().and_then(|mut list| {
+            if list.is_empty() { None } else { Some(list.remove(0)) }
+        }))
         .ok_or_else(|| "No display was detected.".to_owned())?;
+    let display_name = monitor
+        .friendly_name()
+        .unwrap_or_else(|_| "Primary display".to_owned());
     let image = monitor
         .capture_image()
         .map_err(|error| format!("Screen capture failed: {error}"))?;
 
-    Ok((image.width(), image.height(), image.as_raw().clone()))
+    Ok((
+        image.width(),
+        image.height(),
+        display_name,
+        image.as_raw().clone(),
+    ))
 }
 
 struct MirroWebHost {
@@ -168,7 +180,7 @@ impl MirroWebHost {
             self.capture_pending = false;
 
             match result {
-                Ok((width, height, pixels)) => {
+                Ok((width, height, display_name, pixels)) => {
                     let color_image = egui::ColorImage::from_rgba_unmultiplied(
                         [width as usize, height as usize],
                         &pixels,
@@ -178,7 +190,7 @@ impl MirroWebHost {
                         color_image,
                         egui::TextureOptions::LINEAR,
                     ));
-                    self.preview_info = format!("{width} × {height}");
+                    self.preview_info = format!("{display_name} — {width} × {height}");
                 }
                 Err(error) => self.preview_info = error,
             }
