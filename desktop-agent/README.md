@@ -1,24 +1,26 @@
 # MirroWeb Host
 
-Native desktop application written in Rust with egui.
+Native desktop companion written in Rust with egui.
 
 ## Run
 
-Install a Rust stable toolchain and the platform graphics development dependencies, then:
+Install Rust stable and the platform graphics development dependencies, then:
 
 ```sh
 cd desktop-agent
 cargo run
 ```
 
-## Current implementation
+## Implemented
 
-- Opens a native MirroWeb Host window on Windows and Linux.
-- Shows the explicit host/pairing-service state.
-- Does not generate fake passcodes or claim a session is connected.
+- Native application window for Windows and Linux.
+- Editable computer name.
+- Secure signaling URL setting (accepts only `wss://` URLs without embedded credentials).
+- Persistent settings in the operating system's user configuration directory.
+- Unit tests for signaling URL validation.
 
-## Not implemented yet
+## Not connected yet
 
-The web page is only a passcode field and Redeem button. Redemption requires a deployed authenticated signaling service; until that exists, the button does not accept codes. Screen capture, WebRTC transport, remote input, app launching and file access are not enabled.
+The signaling service has not been deployed. The host therefore does not issue passcodes or accept remote sessions. The GitHub Pages site remains a minimal passcode field and Redeem button, but redemption is intentionally inactive until the server exists.
 
-Remote capabilities must require local consent and narrow per-session permissions. Arbitrary shell access is out of scope.
+Screen capture, WebRTC, remote input, app launching and file transfer are not enabled. Each capability will require explicit local approval and session-scoped authorization. Arbitrary shell execution is out of scope.
