@@ -14,13 +14,14 @@ cargo run
 ## Implemented
 
 - Native application window for Windows and Linux.
-- Editable computer name.
-- Secure signaling URL setting (accepts only `wss://` URLs without embedded credentials).
-- Persistent settings in the operating system's user configuration directory.
+- Editable computer name and persistent settings.
+- Secure signaling URL validation (`wss://` only, no embedded credentials).
+- On-demand local monitor screenshot preview using XCap.
+- The screenshot is captured only after the user presses **Capture screen** and is not uploaded or transmitted.
 - Unit tests for signaling URL validation.
 
 ## Not connected yet
 
 The signaling service has not been deployed. The host therefore does not issue passcodes or accept remote sessions. The GitHub Pages site remains a minimal passcode field and Redeem button, but redemption is intentionally inactive until the server exists.
 
-Screen capture, WebRTC, remote input, app launching and file transfer are not enabled. Each capability will require explicit local approval and session-scoped authorization. Arbitrary shell execution is out of scope.
+Continuous screen streaming, WebRTC, remote input, app launching and file transfer are not enabled. Each capability will require explicit local approval and session-scoped authorization. Arbitrary shell execution is out of scope.
