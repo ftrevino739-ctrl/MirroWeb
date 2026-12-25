@@ -2,7 +2,12 @@
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::mpsc::{self, Receiver},
+    thread,
+};
 
 const APP_NAME: &str = "MirroWeb Host";
 
@@ -39,12 +44,31 @@ fn load_config() -> HostConfig {
 }
 
 fn save_config(config: &HostConfig) -> Result<(), String> {
-    let path = config_path().ok_or_else(|| "Could not locate the system config directory.".to_owned())?;
-    let parent = path.parent().ok_or_else(|| "Invalid config path.".to_owned())?;
-    fs::create_dir_all(parent).map_err(|error| format!("Could not create config directory: {error}"))?;
-    let serialized = serde_json::to_string_pretty(config)
+    if config.device_name.trim().is_empty() {
+        return Err("Enter a name for this computer.".to_owned());
+    }
+    validate_signaling_url(&config.signaling_url)?;
+
+    let path = config_path()
+        .ok_or_else(|| "Could not locate the system config directory.".to_owned())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Invalid config path.".to_owned())?;
+    fs::create_dir_all(parent)
+        .map_err(|error| format!("Could not create config directory: {error}"))?;
+
+    let serialized = serde_json::to_vec_pretty(config)
         .map_err(|error| format!("Could not serialize settings: {error}"))?;
-    fs::write(path, serialized).map_err(|error| format!("Could not write settings: {error}"))
+    let temporary_path = path.with_extension("json.tmp");
+    fs::write(&temporary_path, serialized)
+        .map_err(|error| format!("Could not write settings: {error}"))?;
+
+    if path.exists() {
+        fs::remove_file(&path)
+            .map_err(|error| format!("Could not replace existing settings: {error}"))?;
+    }
+    fs::rename(&temporary_path, &path)
+        .map_err(|error| format!("Could not finish saving settings: {error}"))
 }
 
 fn validate_signaling_url(value: &str) -> Result<(), String> {
@@ -66,8 +90,11 @@ fn validate_signaling_url(value: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn capture_local_preview(ctx: &egui::Context) -> Result<(egui::TextureHandle, String), String> {
-    let monitors = xcap::Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
+type CaptureResult = Result<(u32, u32, Vec<u8>), String>;
+
+fn capture_screen_data() -> CaptureResult {
+    let monitors =
+        xcap::Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
     let monitor = monitors
         .into_iter()
         .next()
@@ -76,14 +103,7 @@ fn capture_local_preview(ctx: &egui::Context) -> Result<(egui::TextureHandle, St
         .capture_image()
         .map_err(|error| format!("Screen capture failed: {error}"))?;
 
-    let width = image.width();
-    let height = image.height();
-    let color_image = egui::ColorImage::from_rgba_unmultiplied(
-        [width as usize, height as usize],
-        image.as_raw(),
-    );
-    let texture = ctx.load_texture("local-screen-preview", color_image, egui::TextureOptions::LINEAR);
-    Ok((texture, format!("{width} × {height}")))
+    Ok((image.width(), image.height(), image.as_raw().clone()))
 }
 
 struct MirroWebHost {
@@ -92,16 +112,20 @@ struct MirroWebHost {
     saved: bool,
     preview: Option<egui::TextureHandle>,
     preview_info: String,
+    capture_pending: bool,
+    capture_receiver: Option<Receiver<CaptureResult>>,
 }
 
 impl Default for MirroWebHost {
     fn default() -> Self {
         Self {
             config: load_config(),
-            status: "Not connected".to_owned(),
+            status: "Settings are stored on this device.".to_owned(),
             saved: false,
             preview: None,
             preview_info: String::new(),
+            capture_pending: false,
+            capture_receiver: None,
         }
     }
 }
@@ -109,14 +133,6 @@ impl Default for MirroWebHost {
 impl MirroWebHost {
     fn save(&mut self) {
         self.saved = false;
-        if self.config.device_name.trim().is_empty() {
-            self.status = "Enter a name for this computer.".to_owned();
-            return;
-        }
-        if let Err(error) = validate_signaling_url(&self.config.signaling_url) {
-            self.status = error;
-            return;
-        }
         match save_config(&self.config) {
             Ok(()) => {
                 self.saved = true;
@@ -125,10 +141,60 @@ impl MirroWebHost {
             Err(error) => self.status = error,
         }
     }
+
+    fn start_capture(&mut self, ctx: &egui::Context) {
+        if self.capture_pending {
+            return;
+        }
+
+        let (sender, receiver) = mpsc::channel();
+        self.capture_receiver = Some(receiver);
+        self.capture_pending = true;
+        self.preview_info = "Capturing screen…".to_owned();
+
+        let repaint_context = ctx.clone();
+        thread::spawn(move || {
+            let result = capture_screen_data();
+            let _ = sender.send(result);
+            repaint_context.request_repaint();
+        });
+    }
+
+    fn collect_capture(&mut self, ctx: &egui::Context) {
+        let result = self
+            .capture_receiver
+            .as_ref()
+            .and_then(|receiver| receiver.try_recv().ok());
+
+        if let Some(result) = result {
+            self.capture_receiver = None;
+            self.capture_pending = false;
+
+            match result {
+                Ok((width, height, pixels)) => {
+                    let color_image = egui::ColorImage::from_rgba_unmultiplied(
+                        [width as usize, height as usize],
+                        &pixels,
+                    );
+                    self.preview = Some(ctx.load_texture(
+                        "local-screen-preview",
+                        color_image,
+                        egui::TextureOptions::LINEAR,
+                    ));
+                    self.preview_info = format!("{width} × {height}");
+                }
+                Err(error) => self.preview_info = error,
+            }
+        } else if self.capture_pending {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
 }
 
 impl eframe::App for MirroWebHost {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.collect_capture(ctx);
+
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
@@ -142,9 +208,9 @@ impl eframe::App for MirroWebHost {
                 ui.add_space(20.0);
 
                 ui.horizontal(|ui| {
-                    ui.label("Status");
+                    ui.label("Connection");
                     ui.add_space(12.0);
-                    ui.colored_label(egui::Color32::from_rgb(150, 105, 45), "●");
+                    ui.colored_label(egui::Color32::from_rgb(130, 130, 130), "●");
                     ui.label("Not connected");
                 });
 
@@ -192,14 +258,14 @@ impl eframe::App for MirroWebHost {
                 ui.horizontal(|ui| {
                     ui.label("Local screen preview");
                     ui.add_space(8.0);
-                    if ui.button("Capture screen").clicked() {
-                        match capture_local_preview(ctx) {
-                            Ok((texture, dimensions)) => {
-                                self.preview = Some(texture);
-                                self.preview_info = dimensions;
-                            }
-                            Err(error) => self.preview_info = error,
-                        }
+                    if ui
+                        .add_enabled(!self.capture_pending, egui::Button::new("Capture screen"))
+                        .clicked()
+                    {
+                        self.start_capture(ctx);
+                    }
+                    if self.capture_pending {
+                        ui.spinner();
                     }
                 });
                 ui.small("A screenshot is captured only when you press the button. It stays inside this application.");
@@ -242,7 +308,7 @@ fn main() -> eframe::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_signaling_url;
+    use super::{save_config, validate_signaling_url, HostConfig};
 
     #[test]
     fn accepts_empty_server_until_configured() {
@@ -262,5 +328,14 @@ mod tests {
     #[test]
     fn rejects_credentials_in_url() {
         assert!(validate_signaling_url("wss://user:secret@signal.example.com").is_err());
+    }
+
+    #[test]
+    fn rejects_blank_computer_name_before_writing() {
+        let config = HostConfig {
+            device_name: "   ".to_owned(),
+            signaling_url: String::new(),
+        };
+        assert!(save_config(&config).is_err());
     }
 }
