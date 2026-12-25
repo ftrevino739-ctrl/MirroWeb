@@ -87,14 +87,14 @@ type CaptureResult = Result<(u32, u32, String, Vec<u8>), String>;
 fn capture_screen_data() -> CaptureResult {
     let monitors =
         xcap::Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
-    let monitor = monitors
+    let primary_index = monitors
         .iter()
-        .position(|monitor| monitor.is_primary().unwrap_or(false))
-        .and_then(|index| monitors.into_iter().nth(index))
-        .or_else(|| xcap::Monitor::all().ok().and_then(|mut list| {
-            if list.is_empty() { None } else { Some(list.remove(0)) }
-        }))
-        .ok_or_else(|| "No display was detected.".to_owned())?;
+        .position(|monitor| monitor.is_primary().unwrap_or(false));
+    let monitor = match primary_index {
+        Some(index) => monitors.into_iter().nth(index),
+        None => monitors.into_iter().next(),
+    }
+    .ok_or_else(|| "No display was detected.".to_owned())?;
     let display_name = monitor
         .friendly_name()
         .unwrap_or_else(|_| "Primary display".to_owned());
