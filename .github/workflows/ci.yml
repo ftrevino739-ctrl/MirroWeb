@@ -65,7 +65,7 @@ jobs:
           Copy-Item desktop-agent/README.md dist/windows/portable/README.md
           Compress-Archive -Path dist/windows/portable/* -DestinationPath dist/windows/MirroWeb-Host-Windows-x64.zip
           choco install innosetup --no-progress -y
-          $iscc = Join-Path $env:ProgramFiles(x86) 'Inno Setup 6/ISCC.exe'
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
           if (-not (Test-Path $iscc)) { throw 'Inno Setup compiler was not found.' }
           & $iscc '/Odist/windows' 'packaging/windows/MirroWeb.iss'
           if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
