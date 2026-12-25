@@ -1,31 +1,172 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use eframe::egui;
+use serde::{Deserialize, Serialize};
+use std::{fs, path::PathBuf};
 
-struct MirroWebHost;
+const APP_NAME: &str = "MirroWeb Host";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct HostConfig {
+    device_name: String,
+    signaling_url: String,
+}
+
+impl Default for HostConfig {
+    fn default() -> Self {
+        Self {
+            device_name: default_device_name(),
+            signaling_url: String::new(),
+        }
+    }
+}
+
+fn default_device_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .or_else(|_| std::env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "My computer".to_owned())
+}
+
+fn config_path() -> Option<PathBuf> {
+    dirs::config_dir().map(|base| base.join("mirroweb").join("config.json"))
+}
+
+fn load_config() -> HostConfig {
+    config_path()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_config(config: &HostConfig) -> Result<(), String> {
+    let path = config_path().ok_or_else(|| "Could not locate the system config directory.".to_owned())?;
+    let parent = path.parent().ok_or_else(|| "Invalid config path.".to_owned())?;
+    fs::create_dir_all(parent).map_err(|error| format!("Could not create config directory: {error}"))?;
+    let serialized = serde_json::to_string_pretty(config)
+        .map_err(|error| format!("Could not serialize settings: {error}"))?;
+    fs::write(path, serialized).map_err(|error| format!("Could not write settings: {error}"))
+}
+
+fn validate_signaling_url(value: &str) -> Result<(), String> {
+    if value.trim().is_empty() {
+        return Ok(());
+    }
+
+    let parsed = url::Url::parse(value.trim())
+        .map_err(|_| "Enter a valid secure WebSocket URL (wss://...).".to_owned())?;
+
+    if parsed.scheme() != "wss" || parsed.host_str().is_none() {
+        return Err("The signaling address must use wss:// and include a host.".to_owned());
+    }
+
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Do not put credentials in the signaling URL.".to_owned());
+    }
+
+    Ok(())
+}
+
+struct MirroWebHost {
+    config: HostConfig,
+    status: String,
+    saved: bool,
+}
+
+impl Default for MirroWebHost {
+    fn default() -> Self {
+        Self {
+            config: load_config(),
+            status: "Not connected".to_owned(),
+            saved: false,
+        }
+    }
+}
+
+impl MirroWebHost {
+    fn save(&mut self) {
+        self.saved = false;
+        if self.config.device_name.trim().is_empty() {
+            self.status = "Enter a name for this computer.".to_owned();
+            return;
+        }
+        if let Err(error) = validate_signaling_url(&self.config.signaling_url) {
+            self.status = error;
+            return;
+        }
+        match save_config(&self.config) {
+            Ok(()) => {
+                self.saved = true;
+                self.status = "Settings saved.".to_owned();
+            }
+            Err(error) => self.status = error,
+        }
+    }
+}
 
 impl eframe::App for MirroWebHost {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(250, 250, 250)).inner_margin(egui::Margin::same(28)))
+            .frame(
+                egui::Frame::new()
+                    .fill(egui::Color32::from_rgb(250, 250, 250))
+                    .inner_margin(egui::Margin::same(28)),
+            )
             .show(ctx, |ui| {
-                ui.set_max_width(440.0);
-                ui.add_space(12.0);
-                ui.heading("MirroWeb Host");
-                ui.add_space(24.0);
-                ui.label("Host status");
-                ui.add_space(6.0);
+                ui.set_max_width(560.0);
+                ui.add_space(4.0);
+                ui.heading(APP_NAME);
+                ui.add_space(20.0);
+
                 ui.horizontal(|ui| {
-                    ui.colored_label(egui::Color32::from_rgb(170, 115, 45), "●");
-                    ui.label("Pairing service not configured");
+                    ui.label("Status");
+                    ui.add_space(12.0);
+                    ui.colored_label(egui::Color32::from_rgb(150, 105, 45), "●");
+                    ui.label("Not connected");
                 });
+
+                ui.add_space(22.0);
+                ui.separator();
                 ui.add_space(18.0);
+
+                ui.label("Computer name");
+                ui.add_space(5.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.config.device_name)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("My computer"),
+                );
+
+                ui.add_space(16.0);
+                ui.label("Signaling server");
+                ui.add_space(5.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.config.signaling_url)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("wss://your-signaling-service.example"),
+                );
+                ui.add_space(5.0);
+                ui.small("Use a secure WebSocket address. Leave empty until a server is deployed.");
+
+                ui.add_space(20.0);
+                if ui.button("Save settings").clicked() {
+                    self.save();
+                }
+
+                if !self.status.is_empty() {
+                    ui.add_space(12.0);
+                    let color = if self.saved {
+                        egui::Color32::from_rgb(45, 115, 70)
+                    } else {
+                        egui::Color32::from_rgb(105, 105, 105)
+                    };
+                    ui.colored_label(color, &self.status);
+                }
+
+                ui.add_space(20.0);
                 ui.separator();
                 ui.add_space(12.0);
-                ui.label("This computer is not accepting remote sessions.");
-                ui.label("A passcode will appear here when the secure pairing service is connected.");
-                ui.add_space(20.0);
-                ui.label("No screen, input or files are shared in this build.");
+                ui.label("Remote access is disabled.");
+                ui.small("No passcode is issued and no screen, keyboard, mouse or files are shared until the authenticated pairing service is implemented.");
             });
     }
 }
@@ -33,14 +174,40 @@ impl eframe::App for MirroWebHost {
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("MirroWeb Host")
-            .with_inner_size([520.0, 300.0])
-            .with_min_inner_size([420.0, 260.0]),
+            .with_title(APP_NAME)
+            .with_inner_size([600.0, 510.0])
+            .with_min_inner_size([480.0, 430.0]),
         ..Default::default()
     };
+
     eframe::run_native(
-        "MirroWeb Host",
+        APP_NAME,
         options,
-        Box::new(|_creation_context| Ok(Box::new(MirroWebHost))),
+        Box::new(|_creation_context| Ok(Box::new(MirroWebHost::default()))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_signaling_url;
+
+    #[test]
+    fn accepts_empty_server_until_configured() {
+        assert!(validate_signaling_url("").is_ok());
+    }
+
+    #[test]
+    fn accepts_secure_websocket_url() {
+        assert!(validate_signaling_url("wss://signal.example.com/socket").is_ok());
+    }
+
+    #[test]
+    fn rejects_plain_websocket_url() {
+        assert!(validate_signaling_url("ws://signal.example.com").is_err());
+    }
+
+    #[test]
+    fn rejects_credentials_in_url() {
+        assert!(validate_signaling_url("wss://user:secret@signal.example.com").is_err());
+    }
 }
