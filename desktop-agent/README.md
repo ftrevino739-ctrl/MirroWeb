@@ -2,6 +2,18 @@
 
 Native desktop companion written in Rust with egui.
 
+## Windows build and installation
+
+On Windows 10/11, install Rust stable with the MSVC toolchain and run:
+
+```powershell
+cd desktop-agent
+cargo test
+cargo build --release
+```
+
+The executable is `target\\release\\mirroweb-host.exe`. The CI workflow also creates a portable ZIP and an Inno Setup installer (`.exe`) for Windows x64. The installer is per-machine optional and does not require an account or service running in the background.
+
 ## Run
 
 Install Rust stable and the platform graphics development dependencies, then:
