@@ -4,7 +4,7 @@
 #define AppExeName "mirroweb-host.exe"
 
 [Setup]
-AppId={{B6C4D7F1-8A4C-4E7E-9B3C-2D7E4F0A51C8}
+AppId={{B6C4D7F1-8A4C-4E7E-9B3C-2D7E4F0A51C8}}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
