@@ -12,7 +12,7 @@ cargo test
 cargo build --release
 ```
 
-The executable is `target\\release\\mirroweb-host.exe`. The CI workflow also creates a portable ZIP and an Inno Setup installer (`.exe`) for Windows x64. The installer is per-machine optional and does not require an account or service running in the background.
+The executable is `target\\release\\mirroweb-host.exe`. The CI workflow also creates a portable ZIP and an Inno Setup installer (`.exe`) for Windows x64. The installer uses the current user's LocalAppData folder and does not require administrator rights or a background service.
 
 ## Run
 
@@ -28,9 +28,9 @@ cargo run
 - Native application window for Windows and Linux.
 - Editable computer name and persistent settings.
 - Secure signaling URL validation (`wss://` only, no embedded credentials).
-- On-demand local monitor screenshot preview using XCap.
+- On-demand local monitor screenshot preview using XCap; capture runs on a worker thread so the window remains responsive.
 - The screenshot is captured only after the user presses **Capture screen** and is not uploaded or transmitted.
-- Unit tests for signaling URL validation.
+- Unit tests for signaling URL validation and invalid local settings.
 
 ## Not connected yet
 
