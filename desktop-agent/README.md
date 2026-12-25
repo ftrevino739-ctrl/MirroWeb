@@ -1,20 +1,24 @@
-# MirroWeb Host (Rust)
+# MirroWeb Host
 
-This crate is the starting point for the optional native companion.
-
-## Current state
-
-- Generates a random development preview code using the operating system's random source through Rust's rand crate.
-- Does not open a network listener.
-- Does not register a code with a server.
-- Does not launch applications, capture the screen, inject input or expose files.
-
-The preview code is deliberately not accepted by the web UI. Pairing will only be enabled after the one-time-code exchange, local approval screen, authenticated signaling and session revocation are implemented.
+Native desktop application written in Rust with egui.
 
 ## Run
 
-From this folder, run: cargo run
+Install a Rust stable toolchain and the platform graphics development dependencies, then:
 
-## Planned capabilities
+```sh
+cd desktop-agent
+cargo run
+```
 
-Capabilities must be separate and opt-in: screen.view, app.launch for approved app IDs, input.control, clipboard.read, clipboard.write and files.transfer. Arbitrary shell execution is not a default capability.
+## Current implementation
+
+- Opens a native MirroWeb Host window on Windows and Linux.
+- Shows the explicit host/pairing-service state.
+- Does not generate fake passcodes or claim a session is connected.
+
+## Not implemented yet
+
+The web page is only a passcode field and Redeem button. Redemption requires a deployed authenticated signaling service; until that exists, the button does not accept codes. Screen capture, WebRTC transport, remote input, app launching and file access are not enabled.
+
+Remote capabilities must require local consent and narrow per-session permissions. Arbitrary shell access is out of scope.
