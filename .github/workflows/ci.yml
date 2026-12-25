@@ -19,6 +19,9 @@ jobs:
           node-version: 22
       - run: node --check app.js
       - run: test -s index.html && test -s styles.css && test -s app.js
+      - name: Test signaling and pairing service
+        working-directory: server
+        run: npm install --no-audit --no-fund && npm test
 
   rust-host:
     name: Rust host (${{ matrix.os }})
