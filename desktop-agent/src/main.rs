@@ -17,6 +17,7 @@ const APP_NAME: &str = "MirroWeb Host";
 struct HostConfig {
     device_name: String,
     signaling_url: String,
+    #[serde(skip)]
     host_secret: String,
 }
 
