@@ -20,12 +20,36 @@ jobs:
       - run: test -s index.html && test -s styles.css && test -s app.js
 
   rust-host:
-    runs-on: ubuntu-latest
+    name: Rust host (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: linux
+            extension: ""
+          - os: windows-latest
+            artifact: windows
+            extension: ".exe"
+          - os: macos-latest
+            artifact: macos
+            extension: ""
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux graphics dependencies
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libgl1-mesa-dev
       - uses: dtolnay/rust-toolchain@stable
-      - name: Check native host
+      - name: Run Rust tests
         working-directory: desktop-agent
         run: cargo test
+      - name: Build host
+        working-directory: desktop-agent
+        run: cargo build --release
+      - name: Upload host executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirroweb-host-${{ matrix.artifact }}
+          path: desktop-agent/target/release/mirroweb-host${{ matrix.extension }}
+          if-no-files-found: error
