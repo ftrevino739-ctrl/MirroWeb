@@ -1,8 +1,19 @@
 <!doctype html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0c0c0d"><meta name="description" content="MirroWeb — un escritorio virtual en tu navegador."><title>MirroWeb — Virtual Desktop</title><link rel="icon" href="assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css"><script defer src="app.js"></script></head>
-<body><main class="desktop-shell"><header class="topbar"><div class="brand"><span class="brand-mark">M</span><span>MirroWeb</span></div><div class="topbar-center" id="activeTitle">Virtual workspace</div><div class="topbar-right"><span class="connection-indicator"><i></i> Local workspace</span><span class="clock" id="clock">--:--</span></div></header>
-<section class="desktop" id="desktop"><div class="desktop-heading"><p class="eyebrow">YOUR SPACE</p><h1>Un escritorio.<br><span>Sin límites físicos.</span></h1><p class="desktop-subtitle">Tus herramientas y archivos de trabajo, directamente en el navegador.</p></div>
-<div class="desktop-icons" aria-label="Aplicaciones"><button class="desktop-icon" data-open="files"><span class="app-icon icon-folder">▰</span><span>Archivos</span></button><button class="desktop-icon" data-open="browser"><span class="app-icon icon-browser">◉</span><span>Navegador</span></button><button class="desktop-icon" data-open="notes"><span class="app-icon icon-notes">▤</span><span>Notas</span></button><button class="desktop-icon" data-open="terminal"><span class="app-icon icon-terminal">›_</span><span>Terminal</span></button><button class="desktop-icon" data-open="settings"><span class="app-icon icon-settings">⚙</span><span>Ajustes</span></button><button class="desktop-icon" data-open="host"><span class="app-icon icon-host">⌁</span><span>Conectar PC</span></button></div>
-<div class="window-layer" id="windowLayer"></div><div class="toast" id="toast" role="status" aria-live="polite"></div></section>
-<footer class="taskbar"><button class="start-button" id="startButton" aria-label="Abrir menú">M</button><div class="taskbar-apps" id="taskbarApps"></div><div class="taskbar-right"><span class="taskbar-label">MIRROWEB WEB DESKTOP</span><span class="taskbar-status"><i></i> Guardado en este navegador</span></div></footer>
-<nav class="start-menu" id="startMenu" aria-label="Menú de aplicaciones" hidden><div class="start-menu-head"><span class="brand-mark">M</span><div><strong>MirroWeb</strong><small>Workspace</small></div></div><div class="start-menu-grid"><button data-open="files"><span class="app-icon icon-folder">▰</span>Archivos</button><button data-open="browser"><span class="app-icon icon-browser">◉</span>Navegador</button><button data-open="notes"><span class="app-icon icon-notes">▤</span>Notas</button><button data-open="terminal"><span class="app-icon icon-terminal">›_</span>Terminal</button><button data-open="settings"><span class="app-icon icon-settings">⚙</span>Ajustes</button><button data-open="host"><span class="app-icon icon-host">⌁</span>Conectar PC</button></div><div class="start-menu-foot">Escritorio virtual · Sesión local</div></nav></main></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#ffffff">
+<title>MirroWeb</title>
+<link rel="stylesheet" href="styles.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<main class="redeem">
+<form id="redeemForm" autocomplete="off">
+<input id="passcode" name="passcode" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="Passcode" aria-label="Passcode" required>
+<button id="redeemButton" type="submit">Redeem</button>
+</form>
+</main>
+</body>
+</html>
