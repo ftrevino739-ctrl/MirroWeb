@@ -78,6 +78,9 @@ fn validate_signaling_url(value: &str) -> Result<(), String> {
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("Do not put credentials in the signaling URL.".to_owned());
     }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err("Do not put tokens or fragments in the signaling URL.".to_owned());
+    }
 
     Ok(())
 }
@@ -337,6 +340,11 @@ mod tests {
     #[test]
     fn rejects_credentials_in_url() {
         assert!(validate_signaling_url("wss://user:secret@signal.example.com").is_err());
+    }
+
+    #[test]
+    fn rejects_query_tokens_in_url() {
+        assert!(validate_signaling_url("wss://signal.example.com/socket?token=secret").is_err());
     }
 
     #[test]
