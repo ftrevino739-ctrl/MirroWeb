@@ -1,0 +1,59 @@
+(() => {
+"use strict";
+const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const layer=$("#windowLayer"),taskbar=$("#taskbarApps"),startMenu=$("#startMenu"),toastEl=$("#toast");
+const filesKey="mirroweb.files.v1",notesKey="mirroweb.notes.v1";
+let zIndex=5,toastTimer=null;
+const windows=new Map();
+const apps={files:{title:"Archivos",icon:"▰"},browser:{title:"Navegador",icon:"◉"},notes:{title:"Notas",icon:"▤"},terminal:{title:"Terminal",icon:"›_"},settings:{title:"Ajustes",icon:"⚙"},host:{title:"Conectar PC",icon:"⌁"}};
+const defaultFiles=[{name:"Bienvenido.txt",content:"Bienvenido a MirroWeb.\\n\\nEste es tu escritorio virtual independiente del sistema operativo."},{name:"Ideas.md",content:"# Ideas\\n\\n- Personalizar el escritorio\\n- Crear aplicaciones web\\n- Conectar un equipo mediante el puente Rust"}];
+function readFiles(){try{return JSON.parse(localStorage.getItem(filesKey))||defaultFiles.slice()}catch{return defaultFiles.slice()}}
+function writeFiles(files){localStorage.setItem(filesKey,JSON.stringify(files))}
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function notify(message){toastEl.textContent=message;toastEl.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>toastEl.classList.remove("show"),2600)}
+function content(id){
+if(id==="files")return '<h2>Mis archivos</h2><p class="muted">Archivos virtuales guardados en este navegador.</p><div class="toolbar"><button class="button" data-action="new-file">Nuevo archivo</button><button class="button secondary" data-action="upload-file">Importar .txt</button><input id="fileUpload" type="file" accept=".txt,.md,.json,.csv,.html,.css,.js" hidden></div><div class="file-list" id="fileList"></div>';
+if(id==="browser")return '<h2>Navegador</h2><p class="muted">Abre una dirección en una pestaña nueva.</p><form class="browser-bar" id="browserForm"><input class="field" id="browserAddress" placeholder="https://example.com" aria-label="Dirección web"><button class="button">Abrir</button></form><div class="browser-hint"><strong>Espacio web</strong><span class="muted">Muchos sitios bloquean su carga dentro de otras páginas. MirroWeb abre el destino en otra pestaña.</span></div>';
+if(id==="notes")return '<h2>Notas rápidas</h2><p class="muted">Se guardan automáticamente en este navegador.</p><textarea class="notes-editor" id="notesEditor" spellcheck="false" placeholder="Escribe aquí..."></textarea>';
+if(id==="terminal")return '<h2>Terminal virtual</h2><p class="muted">Consola del escritorio web. No ejecuta comandos del sistema anfitrión.</p><div class="terminal"><div class="terminal-output" id="terminalOutput">MirroWeb Shell 0.1\\nEscribe "help" para ver los comandos disponibles.\\n\\n</div><form class="terminal-input-line" id="terminalForm"><span>mw:~$</span><input class="terminal-input" id="terminalInput" autocomplete="off" spellcheck="false" aria-label="Comando"></form></div>';
+if(id==="settings")return '<h2>Preferencias</h2><p class="muted">Ajustes de esta sesión de MirroWeb.</p><div class="settings-grid"><label class="setting-row"><span>Guardar notas y archivos en este navegador</span><input class="switch" type="checkbox" checked disabled></label><label class="setting-row"><span>Reducir animaciones</span><input class="switch" id="reduceMotion" type="checkbox"></label><div class="setting-row"><span>Versión</span><strong>0.1.0</strong></div></div><div class="notice">Los datos se almacenan localmente en el navegador. Borrar los datos del sitio puede eliminarlos.</div>';
+return '<h2>Conectar una computadora</h2><p class="muted">El puente Rust permitirá solicitar acciones a un equipo que tú autorices.</p><div class="host-status"><i></i><div><strong>Puente de PC no conectado</strong><div class="muted">La integración nativa todavía no está habilitada.</div></div></div><div class="notice"><strong>Cómo funcionará:</strong><br>1. Abrirás MirroWeb Host en tu PC.<br>2. La aplicación mostrará un código temporal.<br>3. Introducirás ese código aquí y confirmarás el permiso en tu PC.<br>4. Solo estarán disponibles las capacidades autorizadas.</div><p class="muted" style="margin-top:14px">Esta versión no acepta todavía códigos de emparejamiento: el servicio de conexión y el agente aún no están implementados.</p>';
+}
+function downloadText(name,text){const url=URL.createObjectURL(new Blob([text],{type:"text/plain;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
+function renderFiles(win){
+const list=$("#fileList",win),files=readFiles();list.innerHTML="";
+if(!files.length){list.innerHTML='<p class="muted">No hay archivos. Crea o importa uno.</p>';return}
+files.forEach((f,i)=>{const row=document.createElement("div");row.className="file-row";row.innerHTML='<span class="app-icon icon-notes">▤</span><div class="file-meta"><strong>'+esc(f.name)+'</strong><small>Archivo local · '+f.content.length+' caracteres</small></div><div class="file-actions"><button class="mini-button" data-edit="'+i+'">Abrir</button><button class="mini-button" data-download="'+i+'">↓</button></div>';list.append(row)});
+$$("[data-edit]",list).forEach(b=>b.addEventListener("click",()=>{const f=readFiles()[Number(b.dataset.edit)];openApp("notes",f.content);notify("Archivo abierto en Notas")}));
+$$("[data-download]",list).forEach(b=>b.addEventListener("click",()=>{const f=readFiles()[Number(b.dataset.download)];downloadText(f.name,f.content)}));
+}
+function focusWindow(win){if(!win||!win.isConnected)return;win.style.zIndex=String(++zIndex);$("#activeTitle").textContent=apps[win.dataset.app].title;$$(".taskbar-app").forEach(b=>b.classList.toggle("active",b.dataset.app===win.dataset.app))}
+function closeWindow(id){const win=windows.get(id);if(win)win.remove();windows.delete(id);const task=$('.taskbar-app[data-app="'+id+'"]');if(task)task.remove();$("#activeTitle").textContent="Virtual workspace"}
+function addTaskbar(id){if($('.taskbar-app[data-app="'+id+'"]'))return;const b=document.createElement("button");b.className="taskbar-app active";b.dataset.app=id;b.textContent=apps[id].icon+" "+apps[id].title;b.addEventListener("click",()=>{const w=windows.get(id);if(!w)return;if(w.hidden){w.hidden=false;focusWindow(w)}else{w.hidden=true;b.classList.remove("active")}});taskbar.append(b)}
+function wireTerminal(win){
+const out=$("#terminalOutput",win),form=$("#terminalForm",win),input=$("#terminalInput",win);
+const cmd={help:"Comandos disponibles:\\n help  Muestra esta ayuda\\n clear Limpia la pantalla\\n date  Muestra fecha y hora\\n ls    Lista archivos virtuales\\n whoami Muestra el usuario\\n version Versión de MirroWeb",ls:()=>readFiles().map(f=>f.name).join("\\n")||"(vacío)",whoami:"guest@mirroweb",version:"MirroWeb Web Desktop 0.1.0",date:()=>new Date().toString()};
+form.addEventListener("submit",e=>{e.preventDefault();const c=input.value.trim();if(!c)return;out.textContent+="mw:~$ "+c+"\\n";if(c==="clear")out.textContent="";else if(Object.prototype.hasOwnProperty.call(cmd,c))out.textContent+=(typeof cmd[c]==="function"?cmd[c]():cmd[c])+"\\n";else out.textContent+="Comando no disponible. Esta terminal no ejecuta procesos del PC. Escribe help.\\n";input.value="";out.scrollTop=out.scrollHeight});
+}
+function wire(win,id,initialText){
+win.addEventListener("pointerdown",()=>focusWindow(win));
+$(".close",win).addEventListener("click",()=>closeWindow(id));
+$(".minimize",win).addEventListener("click",()=>{win.hidden=true;const b=$('.taskbar-app[data-app="'+id+'"]');if(b)b.classList.remove("active")});
+$(".maximize",win).addEventListener("click",()=>win.classList.toggle("maximized"));
+const bar=$(".window-titlebar",win);
+bar.addEventListener("pointerdown",e=>{if(e.target.closest(".window-controls")||win.classList.contains("maximized")||matchMedia("(max-width:700px)").matches)return;const r=win.getBoundingClientRect(),lr=layer.getBoundingClientRect(),sx=e.clientX,sy=e.clientY,sl=r.left-lr.left,st=r.top-lr.top;bar.setPointerCapture(e.pointerId);const move=p=>{win.style.left=Math.max(0,sl+p.clientX-sx)+"px";win.style.top=Math.max(0,st+p.clientY-sy)+"px"};const end=()=>{bar.removeEventListener("pointermove",move);bar.removeEventListener("pointerup",end);bar.removeEventListener("pointercancel",end)};bar.addEventListener("pointermove",move);bar.addEventListener("pointerup",end);bar.addEventListener("pointercancel",end)});
+if(id==="files"){renderFiles(win);$('[data-action="new-file"]',win).addEventListener("click",()=>{const name=prompt("Nombre del archivo:","Nuevo archivo.txt");if(!name)return;const fs=readFiles();fs.push({name:name.slice(0,80),content:""});writeFiles(fs);renderFiles(win);notify("Archivo creado")});$('[data-action="upload-file"]',win).addEventListener("click",()=>$("#fileUpload",win).click());$("#fileUpload",win).addEventListener("change",async e=>{const f=e.target.files[0];if(!f)return;if(f.size>1048576){notify("Límite de importación: 1 MB");return}const fs=readFiles();fs.push({name:f.name,content:await f.text()});writeFiles(fs);renderFiles(win);notify("Archivo importado")})}
+if(id==="notes"){const ed=$("#notesEditor",win);ed.value=typeof initialText==="string"?initialText:(localStorage.getItem(notesKey)||"");ed.addEventListener("input",()=>localStorage.setItem(notesKey,ed.value))}
+if(id==="browser")$("#browserForm",win).addEventListener("submit",e=>{e.preventDefault();let v=$("#browserAddress",win).value.trim();if(!v)return;if(!/^[a-zA-Z][a-zA-Z\\d+.-]*:/.test(v))v="https://"+v;let u;try{u=new URL(v)}catch{notify("Dirección no válida");return}if(!["http:","https:"].includes(u.protocol)){notify("Solo se permiten direcciones HTTP y HTTPS");return}window.open(u.href,"_blank","noopener,noreferrer")});
+if(id==="terminal")wireTerminal(win);
+if(id==="settings")$("#reduceMotion",win).addEventListener("change",e=>document.body.classList.toggle("reduce-motion",e.target.checked));
+}
+function openApp(id,initialText){startMenu.hidden=true;if(!apps[id])return;const old=windows.get(id);if(old&&old.isConnected){old.hidden=false;focusWindow(old);if(id==="notes"&&typeof initialText==="string")$("#notesEditor",old).value=initialText;return old}
+const n=windows.size,w=document.createElement("section");w.className="app-window";w.dataset.app=id;w.style.left=Math.max(18,70+n*24)+"px";w.style.top=Math.max(12,52+n*20)+"px";w.style.zIndex=String(++zIndex);w.innerHTML='<header class="window-titlebar"><div class="window-title"><span class="app-icon">'+apps[id].icon+'</span><span>'+apps[id].title+'</span></div><div class="window-controls"><button class="window-control minimize" aria-label="Minimizar"></button><button class="window-control maximize" aria-label="Maximizar"></button><button class="window-control close" aria-label="Cerrar"></button></div></header><div class="window-content">'+content(id)+'</div>';layer.append(w);windows.set(id,w);wire(w,id,initialText);focusWindow(w);addTaskbar(id);return w}
+$$("[data-open]").forEach(b=>b.addEventListener("click",()=>openApp(b.dataset.open)));
+$("#startButton").addEventListener("click",()=>startMenu.hidden=!startMenu.hidden);
+startMenu.addEventListener("click",e=>{const b=e.target.closest("[data-open]");if(b)openApp(b.dataset.open)});
+document.addEventListener("pointerdown",e=>{if(!startMenu.hidden&&!e.target.closest("#startMenu")&&!e.target.closest("#startButton"))startMenu.hidden=true});
+function clock(){$("#clock").textContent=new Intl.DateTimeFormat("es-MX",{hour:"2-digit",minute:"2-digit"}).format(new Date())}
+clock();setInterval(clock,30000);localStorage.setItem(filesKey,JSON.stringify(readFiles()));
+})();

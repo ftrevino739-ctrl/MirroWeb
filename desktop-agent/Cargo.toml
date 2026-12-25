@@ -1,0 +1,9 @@
+[package]
+name = "mirroweb-host"
+version = "0.1.0"
+edition = "2021"
+description = "Rust companion foundation for MirroWeb"
+license = "MIT"
+
+[dependencies]
+rand = "0.9"
