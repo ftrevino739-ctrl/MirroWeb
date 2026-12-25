@@ -53,3 +53,28 @@ jobs:
           name: mirroweb-host-${{ matrix.artifact }}
           path: desktop-agent/target/release/mirroweb-host${{ matrix.extension }}
           if-no-files-found: error
+
+      - name: Package Windows portable ZIP and installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist/windows/portable | Out-Null
+          Copy-Item desktop-agent/target/release/mirroweb-host.exe dist/windows/portable/
+          Copy-Item desktop-agent/README.md dist/windows/portable/README.md
+          Compress-Archive -Path dist/windows/portable/* -DestinationPath dist/windows/MirroWeb-Host-Windows-x64.zip
+          choco install innosetup --no-progress -y
+          $iscc = Join-Path $env:ProgramFiles(x86) 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw 'Inno Setup compiler was not found.' }
+          & $iscc '/Odist/windows' 'packaging/windows/MirroWeb.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
+
+      - name: Upload Windows packages
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirroweb-windows-packages
+          path: |
+            dist/windows/MirroWeb-Host-Windows-x64.zip
+            dist/windows/MirroWeb-Host-Setup-x64.exe
+          if-no-files-found: error
