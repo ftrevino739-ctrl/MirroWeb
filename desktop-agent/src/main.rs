@@ -120,7 +120,7 @@ impl Default for MirroWebHost {
     fn default() -> Self {
         Self {
             config: load_config(),
-            status: "Settings are stored on this device.".to_owned(),
+            status: String::new(),
             saved: false,
             preview: None,
             preview_info: String::new(),
