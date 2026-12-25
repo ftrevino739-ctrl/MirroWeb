@@ -161,10 +161,15 @@ impl MirroWebHost {
     }
 
     fn collect_capture(&mut self, ctx: &egui::Context) {
-        let result = self
-            .capture_receiver
-            .as_ref()
-            .and_then(|receiver| receiver.try_recv().ok());
+        let result = self.capture_receiver.as_ref().and_then(|receiver| {
+            match receiver.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("The screen capture worker stopped unexpectedly.".to_owned()))
+                }
+            }
+        });
 
         if let Some(result) = result {
             self.capture_receiver = None;
