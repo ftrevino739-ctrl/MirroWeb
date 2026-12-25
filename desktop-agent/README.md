@@ -27,7 +27,7 @@ cargo run
 
 - Native application window for Windows and Linux.
 - Editable computer name and persistent settings.
-- Secure signaling URL validation (`wss://` only, no embedded credentials).
+- Secure signaling URL validation (`wss://` only, no embedded credentials, query tokens or fragments).
 - On-demand local monitor screenshot preview using XCap; capture runs on a worker thread so the window remains responsive.
 - The screenshot is captured only after the user presses **Capture screen** and is not uploaded or transmitted.
 - Unit tests for signaling URL validation and invalid local settings.
