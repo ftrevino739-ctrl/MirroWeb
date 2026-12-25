@@ -1,0 +1,96 @@
+import http from "node:http";
+import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { WebSocketServer } from "ws";
+
+const PORT = Number(process.env.PORT || 8787);
+const HOST_SECRET = process.env.MIRROWEB_HOST_SECRET;
+const ALLOWED_ORIGINS = new Set((process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean));
+const PAIR_TTL_MS = 5 * 60 * 1000;
+const SESSION_TTL_MS = 60 * 60 * 1000;
+const sessions = new Map();
+const codeIndex = new Map();
+const auth = (req, secret) => {
+  const supplied = req.headers.authorization?.replace(/^Bearer\s+/i, "") || "";
+  const a = Buffer.from(supplied), b = Buffer.from(secret || "");
+  return !!secret && a.length === b.length && timingSafeEqual(a, b);
+};
+const token = () => randomBytes(32).toString("base64url");
+const code = () => Array.from({length: 8}, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[randomInt(32)]).join("");
+const json = (res, status, body) => {
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*" });
+  res.end(JSON.stringify(body));
+};
+const clean = () => {
+  const now = Date.now();
+  for (const [id, s] of sessions) if (s.expiresAt <= now || (!s.host && !s.viewer)) {
+    codeIndex.delete(s.code); sessions.delete(id);
+  }
+};
+const server = http.createServer(async (req, res) => {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "POST,GET,OPTIONS", "access-control-allow-headers": "content-type,authorization" }); return res.end();
+  }
+  if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "mirroweb-signaling" });
+  if (req.method !== "POST") return json(res, 404, { error: "not_found" });
+  let body = "";
+  for await (const chunk of req) { body += chunk; if (body.length > 4096) return json(res, 413, { error: "payload_too_large" }); }
+  let data;
+  try { data = JSON.parse(body || "{}"); } catch { return json(res, 400, { error: "invalid_json" }); }
+  if (req.url === "/api/pair") {
+    if (!auth(req, HOST_SECRET)) return json(res, 401, { error: "unauthorized" });
+    clean();
+    let passcode; do { passcode = code(); } while (codeIndex.has(passcode));
+    const id = token();
+    const hostToken = token();
+    const session = { id, code: passcode, hostToken, viewerToken: null, host: null, viewer: null, expiresAt: Date.now() + PAIR_TTL_MS };
+    sessions.set(id, session); codeIndex.set(passcode, id);
+    return json(res, 201, { passcode, hostToken, expiresInSeconds: PAIR_TTL_MS / 1000 });
+  }
+  if (req.url === "/api/redeem") {
+    clean();
+    const passcode = String(data.passcode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const id = codeIndex.get(passcode), session = id && sessions.get(id);
+    if (!session || session.expiresAt <= Date.now() || session.viewerToken) return json(res, 404, { error: "invalid_or_expired_passcode" });
+    session.viewerToken = token();
+    session.expiresAt = Date.now() + SESSION_TTL_MS;
+    codeIndex.delete(passcode);
+    return json(res, 200, { sessionId: session.id, viewerToken: session.viewerToken, expiresInSeconds: SESSION_TTL_MS / 1000 });
+  }
+  return json(res, 404, { error: "not_found" });
+});
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+server.on("upgrade", (req, socket, head) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.size && !ALLOWED_ORIGINS.has(origin)) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); return socket.destroy(); }
+  if (req.url !== "/ws") { socket.write("HTTP/1.1 404 Not Found\r\n\r\n"); return socket.destroy(); }
+  wss.handleUpgrade(req, socket, head, ws => wss.emit("connection", ws, req));
+});
+wss.on("connection", ws => {
+  let session, role, authenticated = false;
+  const timer = setTimeout(() => ws.close(4001, "authentication_timeout"), 5000);
+  ws.on("message", raw => {
+    let msg; try { msg = JSON.parse(raw.toString()); } catch { ws.close(4002, "invalid_json"); return; }
+    if (!authenticated) {
+      if (msg.type !== "auth" || !["host", "viewer"].includes(msg.role) || typeof msg.token !== "string") { ws.close(4003, "authentication_required"); return; }
+      session = [...sessions.values()].find(s => msg.role === "host" ? s.hostToken === msg.token : s.viewerToken === msg.token);
+      if (!session || session.expiresAt <= Date.now() || session[msg.role]) { ws.close(4004, "invalid_session"); return; }
+      role = msg.role; session[role] = ws; authenticated = true; clearTimeout(timer);
+      ws.send(JSON.stringify({ type: "ready", role, sessionId: session.id }));
+      const peer = session[role === "host" ? "viewer" : "host"];
+      if (peer?.readyState === 1) peer.send(JSON.stringify({ type: "peer-ready" }));
+      return;
+    }
+    if (!["signal", "ice", "offer", "answer", "input", "video"].includes(msg.type)) return;
+    if (role === "viewer" && !["signal", "ice", "offer", "answer", "input"].includes(msg.type)) return;
+    const peer = session[role === "host" ? "viewer" : "host"];
+    if (peer?.readyState === 1) peer.send(JSON.stringify({ type: msg.type, payload: msg.payload }));
+  });
+  ws.on("close", () => {
+    clearTimeout(timer);
+    if (session && session[role] === ws) session[role] = null;
+  });
+});
+setInterval(clean, 30_000).unref();
+server.listen(PORT, "0.0.0.0", () => console.log(`MirroWeb signaling listening on :${PORT}`));
+export { server, sessions, codeIndex };
