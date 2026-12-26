@@ -1,65 +1,60 @@
 # MirroWeb
 
-MirroWeb is a browser-based virtual desktop. The web workspace is its own environment; it does not mirror the computer that opened the page.
+MirroWeb is a browser-based workspace with an optional Rust host companion for authenticated remote access.
 
-## Two parts
+## Components
 
-- **MirroWeb Web:** a static desktop that runs in a browser and can be hosted on GitHub Pages.
-- **MirroWeb Host:** a planned Rust companion for explicitly approved access to native applications and screen capture on a computer.
+- **Web client:** static HTML, CSS and JavaScript, suitable for GitHub Pages.
+- **Rust Host:** native desktop companion for Windows, macOS and Linux. It captures a local screen preview and can request a short-lived pairing session.
+- **Signaling service:** Node.js WebSocket service that issues one-time pairing codes, redeems them in the browser and authenticates host/viewer sockets.
 
-## Current status
+## Implemented and verified
 
-### Working in this first scaffold
-- Browser-based desktop shell with taskbar, app launcher, draggable windows, minimize, maximize and close.
-- Virtual Files app with text-file creation, import and download.
-- Notes saved in the current browser's local storage.
-- Browser launcher for HTTP/HTTPS links.
-- Simulated terminal with a small, intentionally limited command set.
-- Responsive desktop and mobile layout.
+- Browser pairing form accepts a signaling server URL and one-time code.
+- Browser redeems the code through `POST /api/redeem`.
+- Browser keeps the viewer token in memory only and authenticates a WebSocket using the viewer role.
+- Browser can disconnect and clear its in-memory session.
+- Signaling service supports one-time codes, expiry, single-use redemption and authenticated host/viewer sockets.
+- Rust Host builds for Windows, macOS and Linux in CI; Rust regression tests cover secret serialization and secure signaling URL validation.
+- macOS application and DMG packaging is part of CI.
 
-### Not implemented yet
-- Pairing codes that connect a real computer to the website.
-- Remote screen capture or WebRTC sessions.
-- Launching native applications on Windows or Linux.
-- Remote keyboard, mouse, audio, clipboard or file-system access.
-- Public signaling service or TURN relay.
+## Not implemented yet
 
-The PC connection panel is intentionally marked unavailable until the secure connection flow exists. A demo code would not connect anything, so MirroWeb does not pretend otherwise.
+- Live screen transport from the Rust Host to the browser.
+- WebRTC negotiation/ICE handling or an alternative encoded-frame streaming protocol.
+- Rendering remote video in the browser.
+- Remote keyboard and mouse input.
+- Explicit local approval, permission/revocation UX and end-to-end device testing on macOS, Windows and Linux.
+- A production signaling deployment and TURN relay.
 
-## Architecture
+A connected WebSocket means only that the browser and host have authenticated with the signaling service. It does **not** mean that the screen is being streamed.
 
-The browser runs the virtual desktop. A future pairing flow will connect it to a signaling service using a short-lived one-time code. The Rust Host will establish an outbound authenticated connection, request local approval, and expose separate capabilities such as screen viewing or launching an approved application.
+## Run the signaling service
 
-The web desktop remains useful without the Host companion. Connecting a computer must not turn the website into an unrestricted remote shell.
+Requires Node.js 22 or newer.
 
-## Security principles
+```sh
+cd server
+npm install
+MIRROWEB_HOST_SECRET='replace-with-a-long-random-secret' \
+ALLOWED_ORIGINS='https://ftrevino739-ctrl.github.io' \
+npm start
+```
 
-1. Pairing codes must be random, short-lived, single-use and rate-limited.
-2. Pairing must be confirmed locally on the computer being connected.
-3. The host must expose explicit capabilities, not arbitrary command execution by default.
-4. Connections must be authenticated and encrypted.
-5. The user must be able to revoke a session locally at any time.
-6. Never put private keys, API secrets or relay credentials in frontend files or Git history.
+Deploy behind HTTPS/WSS and expose the service on the configured port. Do not put `MIRROWEB_HOST_SECRET` in the browser or commit it to the repository. The Rust Host's signaling URL should be the service's secure WebSocket origin, for example `wss://signal.example.com`.
 
-## Run locally
+## Use the browser client
 
-Open index.html in a modern browser. No local server is required for the static workspace. Files and notes are stored in that browser's local storage.
+Open the GitHub Pages site, enter the deployed signaling service's HTTPS origin and the one-time code displayed by the Rust Host, then select **Connect**. The service URL is not currently preconfigured in the static site.
 
-## GitHub Pages
+## Security notes
 
-GitHub Pages on GitHub Free requires a public repository. This repository is private for now. After review and explicit approval to make it public, enable Pages using the main branch and root folder.
+- Pairing codes are random, expire after five minutes and can be redeemed once.
+- Host and viewer sockets use separate short-lived bearer tokens.
+- The browser stores the viewer token only in memory; it is not written to local storage.
+- Keep the host secret exclusively in the host process environment/configuration input.
+- Do not expose arbitrary shell execution. Future remote capabilities must be separately authorized and revocable.
 
-## Roadmap
+## CI
 
-- [x] Create repository and static web-desktop foundation.
-- [ ] Add automated tests and accessibility pass.
-- [ ] Implement Rust Host desktop UI and secure local approval.
-- [ ] Implement signaling and expiring one-time pairing.
-- [ ] Implement WebRTC screen streaming (direct P2P first; relaying may incur cost).
-- [ ] Add explicit, allowlisted native application launching.
-- [ ] Add remote input, clipboard and file transfer behind separate permissions.
-- [ ] Add Windows and Linux platform adapters.
-
-## License
-
-MIT. See LICENSE.
+GitHub Actions checks the web client and signaling service, runs Rust tests and builds the native host on all three desktop operating systems. A green CI run verifies those checks and builds; it does not replace real-device remote-session testing.
