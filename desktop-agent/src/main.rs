@@ -128,6 +128,7 @@ struct MirroWebHost {
     capture_receiver: Option<Receiver<CaptureResult>>,
     connection_receiver: Option<Receiver<connection::PairEvent>>,
     pairing_pending: bool,
+    connected: bool,
     passcode: String,
 }
 
@@ -143,6 +144,7 @@ impl Default for MirroWebHost {
             capture_receiver: None,
             connection_receiver: None,
             pairing_pending: false,
+            connected: false,
             passcode: String::new(),
         }
     }
@@ -190,9 +192,9 @@ impl MirroWebHost {
         if let Some(event) = event {
             match event {
                 connection::PairEvent::Passcode(code) => { self.passcode = code; self.status = "Waiting for browser to redeem the code…".into(); }
-                connection::PairEvent::Connected => self.status = "Browser paired. Signaling channel is ready; desktop streaming is not enabled yet.".into(),
-                connection::PairEvent::Failed(error) => { self.status = error; self.pairing_pending = false; self.connection_receiver = None; }
-                connection::PairEvent::Closed => { self.status = "Signaling connection closed.".into(); self.pairing_pending = false; self.connection_receiver = None; }
+                connection::PairEvent::Connected => { self.connected = true; self.status = "Browser paired. Signaling channel is ready; desktop streaming is not enabled yet.".into(); }
+                connection::PairEvent::Failed(error) => { self.connected = false; self.status = error; self.pairing_pending = false; self.connection_receiver = None; }
+                connection::PairEvent::Closed => { self.connected = false; self.status = "Signaling connection closed.".into(); self.pairing_pending = false; self.connection_receiver = None; }
             }
         } else if self.pairing_pending {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -273,8 +275,9 @@ impl eframe::App for MirroWebHost {
                 ui.horizontal(|ui| {
                     ui.label("Connection");
                     ui.add_space(12.0);
-                    ui.colored_label(egui::Color32::from_rgb(130, 130, 130), "●");
-                    ui.label("Not connected");
+                    let (dot, label) = if self.connected { (egui::Color32::from_rgb(45, 145, 85), "Connected") } else { (egui::Color32::from_rgb(130, 130, 130), "Not connected") };
+                    ui.colored_label(dot, "●");
+                    ui.label(label);
                 });
 
                 ui.add_space(22.0);
@@ -299,6 +302,7 @@ impl eframe::App for MirroWebHost {
                 ui.label("Host secret");
                 ui.add_space(5.0);
                 ui.add(egui::TextEdit::singleline(&mut self.config.host_secret).password(true).desired_width(f32::INFINITY).hint_text("MIRROWEB_HOST_SECRET"));
+                ui.small("The host secret is kept only in memory and is never written to config.json.");
                 ui.add_space(16.0);
                 ui.label("Signaling server");
                 ui.add_space(5.0);
