@@ -58,6 +58,42 @@ jobs:
           path: desktop-agent/target/release/mirroweb-host${{ matrix.extension }}
           if-no-files-found: error
 
+      - name: Package macOS application and DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="dist/macos/MirroWeb.app"
+          mkdir -p "$APP/Contents/MacOS"
+          cp desktop-agent/target/release/mirroweb-host "$APP/Contents/MacOS/mirroweb-host"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>mirroweb-host</string>
+            <key>CFBundleIdentifier</key><string>com.ftrevino739.mirroweb-host</string>
+            <key>CFBundleName</key><string>MirroWeb</string>
+            <key>CFBundleDisplayName</key><string>MirroWeb</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.5.0</string>
+            <key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSScreenCaptureUsageDescription</key><string>MirroWeb captures your screen only when you explicitly start a remote session.</string>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$APP/Contents/Info.plist"
+          hdiutil create -volname "MirroWeb" -srcfolder "$APP" -ov -format UDZO "dist/macos/MirroWeb-macOS-${RUNNER_ARCH}.dmg"
+      - name: Upload macOS DMG
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirroweb-macos-dmg-${{ runner.arch }}
+          path: dist/macos/MirroWeb-macOS-*.dmg
+          if-no-files-found: error
+
       - name: Package Windows portable ZIP and installer
         if: runner.os == 'Windows'
         shell: pwsh
