@@ -22,7 +22,7 @@ const json = (res, status, body) => {
 };
 const clean = () => {
   const now = Date.now();
-  for (const [id, s] of sessions) if (s.expiresAt <= now || (!s.host && !s.viewer)) {
+  for (const [id, s] of sessions) if (s.expiresAt <= now) {
     codeIndex.delete(s.code); sessions.delete(id);
   }
 };
