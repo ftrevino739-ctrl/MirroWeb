@@ -378,8 +378,8 @@ impl eframe::App for MirroWebHost {
                 ui.add_space(20.0);
                 ui.separator();
                 ui.add_space(12.0);
-                ui.label("Remote access is disabled.");
-                ui.small("No passcode is issued and no screen, keyboard, mouse or files are sent to the web until authenticated pairing is implemented.");
+                ui.label("Pairing and signaling are available.");
+                ui.small("Live screen streaming and remote keyboard or mouse control are not enabled yet. No desktop content or input is sent to the browser.");
             });
     }
 }
