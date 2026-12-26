@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import WebSocket from "ws";
 
 process.env.MIRROWEB_HOST_SECRET = "test-secret";
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
@@ -29,7 +30,7 @@ test("signaling server exposes health and protects host pairing endpoint", async
     body: "{}"
   });
   assert.equal(pair.status, 201);
-  const { passcode } = await pair.json();
+  const { passcode, hostToken } = await pair.json();
   assert.match(passcode, /^[A-HJ-NP-Z2-9]{8}$/);
 
   const redeemed = await fetch(`${base}/api/redeem`, {
@@ -38,6 +39,42 @@ test("signaling server exposes health and protects host pairing endpoint", async
     body: JSON.stringify({ passcode })
   });
   assert.equal(redeemed.status, 200);
+  const { viewerToken } = await redeemed.json();
+
+
+  const host = new WebSocket(`ws://127.0.0.1:${address.port}/ws`);
+  await new Promise((resolve, reject) => {
+    host.once("open", resolve);
+    host.once("error", reject);
+  });
+  const hostReadyPromise = new Promise(resolve => host.once("message", raw => resolve(JSON.parse(raw.toString()))));
+  host.send(JSON.stringify({ type: "auth", role: "host", token: hostToken }));
+  assert.equal((await hostReadyPromise).role, "host");
+
+  const viewer = new WebSocket(`ws://127.0.0.1:${address.port}/ws`);
+  await new Promise((resolve, reject) => {
+    viewer.once("open", resolve);
+    viewer.once("error", reject);
+  });
+  const viewerReadyPromise = new Promise(resolve => viewer.once("message", raw => resolve(JSON.parse(raw.toString()))));
+  const peerReadyPromise = new Promise(resolve => host.once("message", raw => resolve(JSON.parse(raw.toString()))));
+  viewer.send(JSON.stringify({ type: "auth", role: "viewer", token: viewerToken }));
+  assert.equal((await viewerReadyPromise).role, "viewer");
+  assert.equal((await peerReadyPromise).type, "peer-ready");
+
+  const offerPromise = new Promise(resolve => viewer.once("message", raw => resolve(JSON.parse(raw.toString()))));
+  host.send(JSON.stringify({ type: "offer", payload: { sdp: "test-offer" } }));
+  assert.deepEqual(await offerPromise, { type: "offer", payload: { sdp: "test-offer" } });
+
+  const inputPromise = new Promise(resolve => host.once("message", raw => resolve(JSON.parse(raw.toString()))));
+  viewer.send(JSON.stringify({ type: "input", payload: { action: "test-input" } }));
+  assert.deepEqual(await inputPromise, { type: "input", payload: { action: "test-input" } });
+
+  const hostClosed = new Promise(resolve => host.once("close", resolve));
+  const viewerClosed = new Promise(resolve => viewer.once("close", resolve));
+  host.close();
+  viewer.close();
+  await Promise.all([hostClosed, viewerClosed]);
 
   const replay = await fetch(`${base}/api/redeem`, {
     method: "POST",
