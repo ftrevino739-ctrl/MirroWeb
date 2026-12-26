@@ -64,9 +64,10 @@ jobs:
         run: |
           set -euo pipefail
           APP="dist/macos/MirroWeb.app"
-          mkdir -p "$APP/Contents/MacOS"
-          cp desktop-agent/target/release/mirroweb-host "$APP/Contents/MacOS/mirroweb-host"
-          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          STAGING="dist/macos/staging"
+          mkdir -p "$APP/Contents/MacOS" "$STAGING"
+          install -m 755 desktop-agent/target/release/mirroweb-host "$APP/Contents/MacOS/mirroweb-host"
+          cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
@@ -84,16 +85,13 @@ jobs:
           </dict>
           </plist>
           PLIST
+          printf 'APPL????' > "$APP/Contents/PkgInfo"
           plutil -lint "$APP/Contents/Info.plist"
-          hdiutil create -volname "MirroWeb" -srcfolder "$APP" -ov -format UDZO "dist/macos/MirroWeb-macOS-${RUNNER_ARCH}.dmg"
-      - name: Upload macOS DMG
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
-        with:
-          name: mirroweb-macos-dmg-${{ runner.arch }}
-          path: dist/macos/MirroWeb-macOS-*.dmg
-          if-no-files-found: error
-
+          test -x "$APP/Contents/MacOS/mirroweb-host"
+          rm -rf "$STAGING/MirroWeb.app"
+          cp -R "$APP" "$STAGING/MirroWeb.app"
+          ln -sfn /Applications "$STAGING/Applications"
+          hdiutil create -volname "MirroWeb" -srcfolder "$STAGING" -ov -format UDZO "dist/macos/MirroWeb-macOS-${RUNNER_ARCH}.dmg"
       - name: Package Windows portable ZIP and installer
         if: runner.os == 'Windows'
         shell: pwsh
