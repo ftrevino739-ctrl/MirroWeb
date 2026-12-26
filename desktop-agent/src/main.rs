@@ -438,4 +438,34 @@ mod tests {
         };
         assert!(save_config(&config).is_err());
     }
+
+    #[test]
+    fn host_secret_is_never_serialized_to_config() {
+        let config = HostConfig {
+            device_name: "Test Mac".to_owned(),
+            signaling_url: "wss://signal.example.com/ws".to_owned(),
+            host_secret: "do-not-persist-this".to_owned(),
+        };
+        let encoded = serde_json::to_string(&config).unwrap();
+        assert!(!encoded.contains("do-not-persist-this"));
+        assert!(!encoded.contains("host_secret"));
+    }
+
+    #[test]
+    fn rejects_insecure_or_malformed_signaling_addresses() {
+        for value in [
+            "http://signal.example.com",
+            "ws://signal.example.com",
+            "wss://",
+            "wss://signal.example.com/path#fragment",
+            "wss://signal.example.com/path?token=abc",
+        ] {
+            assert!(validate_signaling_url(value).is_err(), "accepted {value}");
+        }
+    }
+
+    #[test]
+    fn accepts_wss_with_custom_port_and_path() {
+        assert!(validate_signaling_url("wss://signal.example.com:9443/remote/ws").is_ok());
+    }
 }
