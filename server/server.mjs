@@ -92,5 +92,7 @@ wss.on("connection", ws => {
   });
 });
 setInterval(clean, 30_000).unref();
-server.listen(PORT, "0.0.0.0", () => console.log(`MirroWeb signaling listening on :${PORT}`));
+if (process.env.MIRROWEB_TEST_NO_LISTEN !== "1") {
+  server.listen(PORT, "0.0.0.0", () => console.log(`MirroWeb signaling listening on :${PORT}`));
+}
 export { server, sessions, codeIndex };
