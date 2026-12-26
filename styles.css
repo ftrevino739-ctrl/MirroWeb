@@ -1,9 +1,21 @@
 *{box-sizing:border-box}
-html,body{width:100%;height:100%;margin:0}
-body{background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif}
-.redeem{min-height:100%;display:grid;place-items:center;padding:24px}
-form{display:flex;width:min(360px,100%);gap:8px}
-input{flex:1;min-width:0;height:44px;padding:0 12px;border:1px solid #d5d5d5;border-radius:4px;background:#fff;color:#111;font:14px Arial,Helvetica,sans-serif;outline:none}
-input:focus{border-color:#777}
-button{height:44px;padding:0 18px;border:1px solid #111;border-radius:4px;background:#111;color:#fff;font:14px Arial,Helvetica,sans-serif;cursor:pointer}
-button:disabled{opacity:.55;cursor:wait}
+html,body{width:100%;min-height:100%;margin:0}
+body{background:#f6f6f4;color:#171717;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.redeem{min-height:100vh;display:grid;place-items:center;padding:24px}
+.panel{width:min(440px,100%);padding:28px;border:1px solid #e5e5e1;border-radius:16px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.05)}
+h1{margin:0;font-size:22px;font-weight:650;letter-spacing:-.04em}
+.intro{margin:8px 0 24px;color:#666;font-size:14px;line-height:1.5}
+form{display:grid;gap:8px}
+label{margin-top:8px;font-size:12px;font-weight:600;color:#555}
+input{width:100%;min-width:0;height:44px;padding:0 12px;border:1px solid #d8d8d4;border-radius:8px;background:#fff;color:#111;font:14px inherit;outline:none}
+input:focus{border-color:#777;box-shadow:0 0 0 3px rgba(0,0,0,.06)}
+.code-row{display:flex;gap:8px}
+.code-row input{flex:1}
+button{height:44px;padding:0 18px;border:1px solid #171717;border-radius:8px;background:#171717;color:#fff;font:600 13px inherit;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+.status{min-height:20px;margin:16px 0 12px;color:#666;font-size:12px}
+.status[data-state="connected"]{color:#187044}
+.status[data-state="error"]{color:#a12b2b}
+.remote-view{min-height:180px;display:grid;place-items:center;padding:20px;border:1px solid #e6e6e2;border-radius:10px;background:#f2f2ef;color:#777;text-align:center;font-size:12px;line-height:1.5}
+.secondary{width:100%;margin-top:12px;background:#fff;color:#222;border-color:#d8d8d4}
+@media(max-width:420px){.panel{padding:22px}.code-row{flex-direction:column}.code-row button{width:100%}}
