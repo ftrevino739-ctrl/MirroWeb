@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use std::{sync::mpsc::Sender, thread, time::Duration};
+use std::{sync::mpsc::Sender, time::Duration};
 use tungstenite::{connect, Message};
 use url::Url;
 
@@ -41,7 +41,7 @@ fn run_pairing(wss_url: &str, host_secret: &str, events: &Sender<PairEvent>) -> 
 
     let mut ws = Url::parse(wss_url).map_err(|e| e.to_string())?;
     ws.set_path("/ws"); ws.set_query(None); ws.set_fragment(None);
-    let (mut socket, _) = connect(ws).map_err(|e| format!("Could not open secure signaling connection: {e}"))?;
+    let (mut socket, _) = connect(ws.as_str()).map_err(|e| format!("Could not open secure signaling connection: {e}"))?;
     socket.send(Message::Text(serde_json::json!({
         "type": "auth", "role": "host", "token": pair.host_token
     }).to_string().into())).map_err(|e| format!("Could not authenticate signaling socket: {e}"))?;
