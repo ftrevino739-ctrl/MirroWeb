@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import WebSocket from "ws";
+
+process.env.MIRROWEB_TEST_NO_LISTEN = "1";
+const { server, sessions, codeIndex } = await import("../server.mjs");
+
+let baseUrl;
+let wsUrl;
+
+test("MirroWeb signaling integration", async (t) => {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  baseUrl = `http://127.0.0.1:${address.port}`;
+  wsUrl = `ws://127.0.0.1:${address.port}/ws`;
+
+  t.after(async () => {
+    for (const session of sessions.values()) {
+      session.host?.close();
+      session.viewer?.close();
+    }
+    sessions.clear();
+    codeIndex.clear();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  await t.test("health endpoint reports ready", async () => {
+    const response = await fetch(`${baseUrl}/health`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, service: "mirroweb-signaling" });
+  });
+
+  await t.test("pairing codes are single-use and tokens authenticate both peers", async () => {
+    const pairResponse = await fetch(`${baseUrl}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}"
+    });
+    assert.equal(pairResponse.status, 201);
+    const pair = await pairResponse.json();
+    assert.match(pair.passcode, /^[A-HJ-NP-Z2-9]{8}$/);
+    assert.equal(typeof pair.hostToken, "string");
+    assert.equal(pair.expiresInSeconds, 300);
+
+    const redeemResponse = await fetch(`${baseUrl}/api/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ passcode: pair.passcode })
+    });
+    assert.equal(redeemResponse.status, 200);
+    const viewer = await redeemResponse.json();
+    assert.equal(typeof viewer.viewerToken, "string");
+    assert.equal(viewer.expiresInSeconds, 3600);
+
+    const replay = await fetch(`${baseUrl}/api/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ passcode: pair.passcode })
+    });
+    assert.equal(replay.status, 404);
+
+    const host = new WebSocket(wsUrl);
+    const browser = new WebSocket(wsUrl);
+    await Promise.all([once(host, "open"), once(browser, "open")]);
+
+    const hostReady = once(host, "message");
+    host.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
+    const hostMessage = JSON.parse((await hostReady)[0].toString());
+    assert.equal(hostMessage.type, "ready");
+    assert.equal(hostMessage.role, "host");
+
+    const browserReady = once(browser, "message");
+    browser.send(JSON.stringify({ type: "auth", role: "viewer", token: viewer.viewerToken }));
+    const browserMessage = JSON.parse((await browserReady)[0].toString());
+    assert.equal(browserMessage.type, "ready");
+    assert.equal(browserMessage.role, "viewer");
+
+    const peerNotice = once(host, "message");
+    const browserNotice = once(browser, "message");
+    const frame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    host.send(frame);
+    const received = (await once(browser, "message"))[0];
+    assert.deepEqual(Buffer.from(received), frame);
+
+    host.close();
+    browser.close();
+    await Promise.all([once(host, "close"), once(browser, "close")]);
+  });
+
+  await t.test("malformed passcodes are rejected", async () => {
+    const response = await fetch(`${baseUrl}/api/redeem`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ passcode: "123" })
+    });
+    assert.equal(response.status, 404);
+  });
+});
