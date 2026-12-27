@@ -58,3 +58,24 @@ button:disabled{opacity:.4;cursor:not-allowed}
 @media(max-width:900px){.workspace{grid-template-columns:1fr;padding:18px}.connect-panel{order:2}.viewer-panel{order:1;min-height:58vh}.remote-view{min-height:48vh}}
 @media(max-width:520px){.topbar{height:56px;padding:0 16px}.topbar-caption{display:none}.workspace{padding:12px;gap:12px}.connect-panel{padding:20px}.viewer-panel{min-height:52vh}.remote-view{min-height:42vh;padding:8px}.code-row{grid-template-columns:1fr}.code-row button{width:100%}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+
+
+/* Connected session: switch the entire page into a borderless desktop workspace. */
+html,body{height:100%;min-height:100dvh}
+.workspace{width:min(1920px,100%);grid-template-columns:280px minmax(0,1fr);padding:18px;gap:16px}
+.viewer-panel{min-height:calc(100dvh - 100px)}
+.remote-view{min-height:calc(100dvh - 190px)}
+.desktop-mode{overflow:hidden;background:#050505}
+.desktop-mode .app-shell{height:100dvh;min-height:0}
+.desktop-mode .topbar{height:46px;padding:0 18px;background:rgba(10,10,10,.92)}
+.desktop-mode .topbar-caption{display:none}
+.desktop-mode .workspace{width:100%;height:calc(100dvh - 46px);min-height:0;padding:0;display:block}
+.desktop-mode .connect-panel{display:none}
+.desktop-mode .viewer-panel{width:100%;height:100%;min-height:0;border:0;border-radius:0;box-shadow:none;background:#050505}
+.desktop-mode .viewer-toolbar{height:44px;padding:0 14px}
+.desktop-mode .remote-view{height:calc(100% - 80px);min-height:0;padding:0}
+.desktop-mode .remote-view img{width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
+.desktop-mode .viewer-footer{height:36px;padding:0 14px}
+.desktop-mode #disconnectButton{height:30px;width:auto;margin:0;padding:0 12px;border-radius:8px;font-size:10px}
+@media(max-width:900px){.workspace{grid-template-columns:1fr}.viewer-panel{min-height:68vh}.remote-view{min-height:58vh}.desktop-mode .remote-view{min-height:0;height:calc(100% - 80px)}}
+@media(max-width:520px){.desktop-mode .topbar{height:42px;padding:0 12px}.desktop-mode .workspace{height:calc(100dvh - 42px)}.desktop-mode .viewer-toolbar{padding:0 9px}.desktop-mode .viewer-title{font-size:10px}.desktop-mode .viewer-actions{gap:6px}.desktop-mode #frameState{display:none}.desktop-mode .remote-view{padding:0}}
