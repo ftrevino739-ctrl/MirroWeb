@@ -135,6 +135,18 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     const [controlRaw] = await withTimeout(controlStatus, "host control consent relay");
     assert.deepEqual(JSON.parse(controlRaw.toString()), { type: "control-status", payload: { enabled: true } });
 
+    for (const [sender, receiver, type, payload] of [
+      [browser, host, "offer", { sdp: "viewer-offer-sdp" }],
+      [host, browser, "answer", { sdp: "host-answer-sdp" }],
+      [browser, host, "ice", { candidate: "viewer-ice-candidate" }],
+      [host, browser, "ice", { candidate: "host-ice-candidate" }]
+    ]) {
+      const relayed = once(receiver, "message");
+      sender.send(JSON.stringify({ type, payload }));
+      const [raw] = await withTimeout(relayed, `WebRTC ${type} signaling relay`);
+      assert.deepEqual(JSON.parse(raw.toString()), { type, payload });
+    }
+
     let viewerSpoofedHost = false;
     const onUnexpectedHostMessage = () => { viewerSpoofedHost = true; };
     host.on("message", onUnexpectedHostMessage);
