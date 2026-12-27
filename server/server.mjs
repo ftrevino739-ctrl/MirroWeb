@@ -3,12 +3,12 @@ import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { WebSocketServer } from "ws";
 
 const PORT = Number(process.env.PORT || 8787);
-const HOST_SECRET = process.env.MIRROWEB_HOST_SECRET;
 const ALLOWED_ORIGINS = new Set((process.env.ALLOWED_ORIGINS || "").split(",").map(x => x.trim()).filter(Boolean));
 const PAIR_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const sessions = new Map();
 const codeIndex = new Map();
+const pairAttempts = new Map();
 const auth = (req, secret) => {
   const supplied = req.headers.authorization?.replace(/^Bearer\s+/i, "") || "";
   const a = Buffer.from(supplied), b = Buffer.from(secret || "");
@@ -41,8 +41,15 @@ const server = http.createServer(async (req, res) => {
   let data;
   try { data = JSON.parse(body || "{}"); } catch { return json(res, 400, { error: "invalid_json" }); }
   if (req.url === "/api/pair") {
-    if (!auth(req, HOST_SECRET)) return json(res, 401, { error: "unauthorized" });
     clean();
+    const forwarded = String(req.headers["x-forwarded-for"] || "").split(",").map(x => x.trim()).filter(Boolean);
+    const clientIp = forwarded.at(-1) || req.socket.remoteAddress || "unknown";
+    const windowStart = Date.now() - 10 * 60 * 1000;
+    const recent = (pairAttempts.get(clientIp) || []).filter(timestamp => timestamp > windowStart);
+    if (recent.length >= 20) return json(res, 429, { error: "pair_rate_limited" });
+    recent.push(Date.now());
+    pairAttempts.set(clientIp, recent);
+    if (sessions.size >= 5000) return json(res, 503, { error: "pair_capacity_reached" });
     let passcode; do { passcode = code(); } while (codeIndex.has(passcode));
     const id = token();
     const hostToken = token();
