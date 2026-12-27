@@ -3,6 +3,7 @@ name: MirroWeb native builds
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths:
       - "desktop-agent/**"
       - "packaging/**"
@@ -15,7 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: mirroweb-native-${{ github.ref }}
@@ -92,6 +93,14 @@ jobs:
           cp -R "$APP" "$STAGING/MirroWeb.app"
           ln -sfn /Applications "$STAGING/Applications"
           hdiutil create -volname "MirroWeb" -srcfolder "$STAGING" -ov -format UDZO "dist/macos/MirroWeb-macOS-${RUNNER_ARCH}.dmg"
+      - name: Upload macOS application disk image
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirroweb-macos-package
+          path: dist/macos/MirroWeb-macOS-*.dmg
+          if-no-files-found: error
+
       - name: Package Windows portable ZIP and installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -116,3 +125,35 @@ jobs:
             dist/windows/MirroWeb-Host-Windows-x64.zip
             dist/windows/MirroWeb-Host-Setup-x64.exe
           if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: rust-host
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download native packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mirroweb-*
+          path: dist/release
+          merge-multiple: true
+      - name: Verify release files
+        shell: bash
+        run: |
+          set -euo pipefail
+          find dist/release -maxdepth 2 -type f -printf '%f (%s bytes)\\n'
+          test -n "$(find dist/release -maxdepth 2 -type f -name '*.dmg' -print -quit)"
+          test -n "$(find dist/release -maxdepth 2 -type f -name '*.exe' -print -quit)"
+          test -n "$(find dist/release -maxdepth 2 -type f -name '*.zip' -print -quit)"
+      - name: Publish release and attach executables
+        uses: softprops/action-gh-release@v2
+        with:
+          name: MirroWeb ${{ github.ref_name }}
+          generate_release_notes: true
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: dist/release/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
