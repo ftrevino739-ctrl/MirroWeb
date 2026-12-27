@@ -145,6 +145,7 @@
       });
       if (!configResponse.ok) throw new Error(`ICE configuration request failed (HTTP ${configResponse.status}).`);
       const config = await configResponse.json();
+      if (!sessionToken || !socket || socket.readyState !== WebSocket.OPEN) return;
       if (!Array.isArray(config.iceServers) || !config.iceServers.length) throw new Error("The signaling server returned no ICE servers.");
       const pc = new RTCPeerConnection({ iceServers: config.iceServers });
       peerConnection = pc;
@@ -169,6 +170,7 @@
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await waitForIceGathering(pc);
+      if (peerConnection !== pc || !sessionToken) return;
       if (socket && socket.readyState === WebSocket.OPEN && pc.localDescription) {
         socket.send(JSON.stringify({ type: "offer", payload: pc.localDescription }));
       } else {
