@@ -38,6 +38,21 @@ test("MirroWeb signaling integration", async (t) => {
     assert.deepEqual(await response.json(), { ok: true, service: "mirroweb-signaling" });
   });
 
+  await t.test("approved origins receive a scoped preflight response", async () => {
+    const response = await fetch(`${baseUrl}/api/redeem`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://viewer.example",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type"
+      }
+    });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get("access-control-allow-origin"), "https://viewer.example");
+    assert.equal(response.headers.get("access-control-allow-methods"), "POST,GET,OPTIONS");
+    assert.equal(response.headers.get("access-control-allow-headers"), "content-type,authorization");
+  });
+
   await t.test("unapproved origins are rejected and never receive wildcard CORS", async () => {
     const rejected = await fetch(`${baseUrl}/health`, {
       headers: { origin: "https://attacker.example" }
