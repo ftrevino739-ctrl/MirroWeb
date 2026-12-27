@@ -87,6 +87,7 @@ fn run_pairing(wss_url: &str, host_secret: &str, events: &Sender<PairEvent>) -> 
     }).to_string().into())).map_err(|e| format!("Could not authenticate signaling socket: {e}"))?;
 
     let mut paired = false;
+    let mut viewer_ready = false;
     let mut next_frame = Instant::now();
     let mut last_capture_error = Instant::now() - Duration::from_secs(10);
     loop {
@@ -98,8 +99,12 @@ fn run_pairing(wss_url: &str, host_secret: &str, events: &Sender<PairEvent>) -> 
                     paired = true;
                     events.send(PairEvent::Connected).map_err(|e| e.to_string())?;
                 } else if msg["type"] == "peer-ready" {
+                    viewer_ready = true;
                     events.send(PairEvent::StreamStatus("Browser connected. Starting screen stream…".into())).ok();
                     next_frame = Instant::now();
+                } else if msg["type"] == "peer-closed" {
+                    viewer_ready = false;
+                    events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
                 }
             }
             Ok(Message::Close(_)) => break,
@@ -109,7 +114,7 @@ fn run_pairing(wss_url: &str, host_secret: &str, events: &Sender<PairEvent>) -> 
             Err(error) => return Err(format!("Signaling socket error: {error}")),
         }
 
-        if paired && Instant::now() >= next_frame {
+        if paired && viewer_ready && Instant::now() >= next_frame {
             match capture_jpeg() {
                 Ok(frame) => {
                     socket.send(Message::Binary(frame.into()))
