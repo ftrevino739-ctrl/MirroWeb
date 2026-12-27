@@ -138,9 +138,11 @@ test("MirroWeb signaling integration", async (t) => {
     const received = await withTimeout(browserFrame, "binary screen frame relay");
     assert.deepEqual(Buffer.from(received), frame);
 
+    const hostClosed = withTimeout(once(host, "close"), "host websocket close");
+    const browserClosed = withTimeout(once(browser, "close"), "viewer websocket close");
     host.close();
     browser.close();
-    await Promise.all([withTimeout(once(host, "close"), "host websocket close"), withTimeout(once(browser, "close"), "viewer websocket close")]);
+    await Promise.all([hostClosed, browserClosed]);
   });
 
   await t.test("expired sessions close the connected host socket", async () => {
