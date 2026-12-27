@@ -266,7 +266,7 @@ impl eframe::App for MirroWebHost {
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
-                    .fill(egui::Color32::from_rgb(250, 250, 250))
+                    .fill(egui::Color32::from_rgb(13, 14, 16))
                     .inner_margin(egui::Margin::same(28)),
             )
             .show(ctx, |ui| {
@@ -381,7 +381,22 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         APP_NAME,
         options,
-        Box::new(|_creation_context| Ok(Box::new(MirroWebHost::default()))),
+        Box::new(|creation_context| {
+            let mut visuals = egui::Visuals::dark();
+            visuals.panel_fill = egui::Color32::from_rgb(13, 14, 16);
+            visuals.window_fill = egui::Color32::from_rgb(20, 21, 23);
+            visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(24, 25, 27);
+            visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(35, 34, 31);
+            visuals.widgets.inactive.fg_stroke.color = egui::Color32::from_rgb(225, 222, 215);
+            visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(73, 62, 43);
+            visuals.widgets.hovered.fg_stroke.color = egui::Color32::from_rgb(248, 241, 226);
+            visuals.widgets.active.bg_fill = egui::Color32::from_rgb(143, 113, 65);
+            visuals.widgets.active.fg_stroke.color = egui::Color32::from_rgb(255, 250, 240);
+            visuals.selection.bg_fill = egui::Color32::from_rgb(126, 97, 54);
+            visuals.selection.stroke.color = egui::Color32::from_rgb(245, 229, 198);
+            creation_context.egui_ctx.set_visuals(visuals);
+            Ok(Box::new(MirroWebHost::default()))
+        }),
     )
 }
 
