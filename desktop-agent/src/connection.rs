@@ -1,6 +1,6 @@
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, ImageBuffer, Rgba};
 use serde::Deserialize;
-use std::{io::Cursor, sync::mpsc::Sender, thread, time::{Duration, Instant}};
+use std::{io::Cursor, sync::mpsc::Sender, time::{Duration, Instant}};
 use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Message};
 use url::Url;
 use xcap::Monitor;
