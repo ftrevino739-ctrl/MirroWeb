@@ -95,12 +95,20 @@ test("MirroWeb signaling integration", async (t) => {
     await Promise.all([once(host, "close"), once(browser, "close")]);
   });
 
-  await t.test("malformed passcodes are rejected", async () => {
-    const response = await fetch(`${baseUrl}/api/redeem`, {
+  await t.test("malformed passcodes are rejected and redemption attempts are rate limited", async () => {
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const response = await fetch(`${baseUrl}/api/redeem`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ passcode: "123" })
+      });
+      assert.equal(response.status, 404);
+    }
+    const limited = await fetch(`${baseUrl}/api/redeem`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ passcode: "123" })
     });
-    assert.equal(response.status, 404);
+    assert.equal(limited.status, 429);
   });
 });
