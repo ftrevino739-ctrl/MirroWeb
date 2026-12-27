@@ -274,7 +274,7 @@ fn run_pairing(
                             input_backend_attempted = true;
                             match Enigo::new(&Settings::default()) {
                                 Ok(backend) => input_backend = Some(backend),
-                                Err(error) => events.send(PairEvent::StreamStatus(format!("Remote control permission unavailable: {error}. On macOS, allow MirroWeb in System Settings → Privacy & Security → Accessibility."))).ok(),
+                                Err(error) => { events.send(PairEvent::StreamStatus(format!("Remote control permission unavailable: {error}. On macOS, allow MirroWeb in System Settings → Privacy & Security → Accessibility."))).ok(); },
                             }
                         }
                         if let (Some(backend), Some(payload)) = (input_backend.as_mut(), msg.get("payload")) {
