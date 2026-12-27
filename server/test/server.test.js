@@ -29,6 +29,11 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
 
   t.after(async () => {
     for (const client of wss.clients) client.terminate();
+    await withTimeout(
+      new Promise((resolve, reject) => wss.close(error => error ? reject(error) : resolve())),
+      "WebSocket server shutdown",
+      5000
+    );
     sessions.clear();
     codeIndex.clear();
     server.closeAllConnections();
