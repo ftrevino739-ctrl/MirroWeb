@@ -170,6 +170,14 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
       assert.deepEqual(JSON.parse(raw.toString()), { type, payload });
     }
 
+    const webRtcError = once(browser, "message");
+    host.send(JSON.stringify({ type: "webrtc-error", payload: { message: "test negotiation failure" } }));
+    const [webRtcErrorRaw] = await withTimeout(webRtcError, "WebRTC negotiation error relay");
+    assert.deepEqual(JSON.parse(webRtcErrorRaw.toString()), {
+      type: "webrtc-error",
+      payload: { message: "test negotiation failure" }
+    });
+
     let rejectedSignalWasRelayed = false;
     const watchRejectedSignal = () => { rejectedSignalWasRelayed = true; };
     host.on("message", watchRejectedSignal);
