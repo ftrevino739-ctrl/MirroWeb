@@ -136,16 +136,30 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.deepEqual(JSON.parse(controlRaw.toString()), { type: "control-status", payload: { enabled: true } });
 
     for (const [sender, receiver, type, payload] of [
-      [browser, host, "offer", { sdp: "viewer-offer-sdp" }],
-      [host, browser, "answer", { sdp: "host-answer-sdp" }],
-      [browser, host, "ice", { candidate: "viewer-ice-candidate" }],
-      [host, browser, "ice", { candidate: "host-ice-candidate" }]
+      [browser, host, "offer", { type: "offer", sdp: "v=0\\r\\no=- 1 1 IN IP4 127.0.0.1\\r\\ns=-\\r\\nt=0 0\\r\\n" }],
+      [host, browser, "answer", { type: "answer", sdp: "v=0\\r\\no=- 2 2 IN IP4 127.0.0.1\\r\\ns=-\\r\\nt=0 0\\r\\n" }],
+      [browser, host, "ice", { candidate: "candidate:1 1 UDP 2122260223 192.0.2.1 50000 typ host", sdpMid: "0", sdpMLineIndex: 0 }],
+      [host, browser, "ice", { candidate: "candidate:2 1 UDP 2122260223 192.0.2.2 50001 typ host", sdpMid: "0", sdpMLineIndex: 0 }]
     ]) {
       const relayed = once(receiver, "message");
       sender.send(JSON.stringify({ type, payload }));
       const [raw] = await withTimeout(relayed, `WebRTC ${type} signaling relay`);
       assert.deepEqual(JSON.parse(raw.toString()), { type, payload });
     }
+
+    let rejectedSignalWasRelayed = false;
+    const watchRejectedSignal = () => { rejectedSignalWasRelayed = true; };
+    host.on("message", watchRejectedSignal);
+    browser.on("message", watchRejectedSignal);
+    browser.send(JSON.stringify({ type: "offer", payload: { type: "answer", sdp: "v=0\\r\\n" } }));
+    host.send(JSON.stringify({ type: "offer", payload: { type: "offer", sdp: "v=0\\r\\n" } }));
+    browser.send(JSON.stringify({ type: "answer", payload: { type: "answer", sdp: "v=0\\r\\n" } }));
+    browser.send(JSON.stringify({ type: "offer", payload: { type: "offer", sdp: "x".repeat(256 * 1024 + 1) } }));
+    browser.send(JSON.stringify({ type: "ice", payload: { candidate: "x".repeat(8193) } }));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    host.off("message", watchRejectedSignal);
+    browser.off("message", watchRejectedSignal);
+    assert.equal(rejectedSignalWasRelayed, false, "invalid or wrong-direction WebRTC signaling must not be relayed");
 
     let viewerSpoofedHost = false;
     const onUnexpectedHostMessage = () => { viewerSpoofedHost = true; };
