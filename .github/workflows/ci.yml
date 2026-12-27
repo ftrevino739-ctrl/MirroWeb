@@ -29,6 +29,9 @@ jobs:
       - name: Install signaling smoke-test dependency
         working-directory: server
         run: npm install --no-audit --no-fund
+      - name: Run signaling integration tests
+        working-directory: server
+        run: node --test test/server.test.js
       - name: Verify hosted HTTPS and WSS pairing
         working-directory: server
         run: |
