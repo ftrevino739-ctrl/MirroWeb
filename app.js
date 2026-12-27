@@ -35,6 +35,7 @@
   let peerConnection = null;
   let frameChannel = null;
   let webRtcStarting = false;
+  const pendingWebRtcFrames = new Map();
 
   const setStatus = (message, state = "idle") => {
     status.textContent = message;
@@ -69,6 +70,40 @@
     if (frameChannel) { try { frameChannel.close(); } catch {} frameChannel = null; }
     if (peerConnection) { try { peerConnection.close(); } catch {} peerConnection = null; }
     webRtcStarting = false;
+    pendingWebRtcFrames.clear();
+  };
+  const receiveWebRtcChunk = (data) => {
+    if (!(data instanceof ArrayBuffer) || data.byteLength < 13) return;
+    const bytes = new Uint8Array(data);
+    const header = new DataView(data);
+    const frameId = header.getUint32(0);
+    const chunkIndex = header.getUint16(4);
+    const chunkCount = header.getUint16(6);
+    const totalSize = header.getUint32(8);
+    if (!chunkCount || chunkCount > 128 || chunkIndex >= chunkCount || !totalSize || totalSize > 4 * 1024 * 1024) return;
+    let frame = pendingWebRtcFrames.get(frameId);
+    if (!frame) {
+      if (pendingWebRtcFrames.size >= 3) pendingWebRtcFrames.delete(pendingWebRtcFrames.keys().next().value);
+      frame = { chunkCount, totalSize, chunks: new Array(chunkCount), received: 0 };
+      pendingWebRtcFrames.set(frameId, frame);
+    }
+    if (frame.chunkCount !== chunkCount || frame.totalSize !== totalSize || frame.chunks[chunkIndex]) return;
+    const chunk = bytes.slice(12);
+    frame.chunks[chunkIndex] = chunk;
+    frame.received += 1;
+    if (frame.received !== frame.chunkCount) return;
+    const assembled = new Uint8Array(frame.totalSize);
+    let offset = 0;
+    for (const part of frame.chunks) {
+      if (!part || offset + part.length > assembled.length) {
+        pendingWebRtcFrames.delete(frameId);
+        return;
+      }
+      assembled.set(part, offset);
+      offset += part.length;
+    }
+    pendingWebRtcFrames.delete(frameId);
+    if (offset === assembled.length) renderFrame(assembled.buffer);
   };
   const waitForIceGathering = (pc) => new Promise((resolve) => {
     if (pc.iceGatheringState === "complete") return resolve();
@@ -116,7 +151,7 @@
       const channel = pc.createDataChannel("mirroweb-frames", { ordered: false, maxRetransmits: 0 });
       frameChannel = channel;
       channel.binaryType = "arraybuffer";
-      channel.onmessage = (event) => renderFrame(event.data);
+      channel.onmessage = (event) => receiveWebRtcChunk(event.data);
       channel.onopen = () => {
         frameState.textContent = "Receiving direct stream";
         setStatus("Direct WebRTC connection established.", "connected");
