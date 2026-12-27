@@ -27,6 +27,10 @@ const clean = () => {
   }
 };
 const server = http.createServer(async (req, res) => {
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.size && !ALLOWED_ORIGINS.has(origin)) {
+    return json(res, 403, { error: "origin_not_allowed" });
+  }
   if (req.method === "OPTIONS") {
     res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "POST,GET,OPTIONS", "access-control-allow-headers": "content-type,authorization" }); return res.end();
   }
