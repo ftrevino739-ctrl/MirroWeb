@@ -173,8 +173,13 @@ wss.on("connection", ws => {
     }
   });
 });
-setInterval(clean, 30_000).unref();
+const cleanupTimer = setInterval(clean, 30_000);
+cleanupTimer.unref();
+const stopMaintenance = () => {
+  clearInterval(cleanupTimer);
+  clearInterval(heartbeat);
+};
 if (process.env.MIRROWEB_TEST_NO_LISTEN !== "1") {
   server.listen(PORT, "0.0.0.0", () => console.log(`MirroWeb signaling listening on :${PORT}`));
 }
-export { server, wss, sessions, codeIndex, clean };
+export { server, wss, sessions, codeIndex, clean, stopMaintenance };
