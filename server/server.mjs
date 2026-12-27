@@ -1,5 +1,5 @@
 import http from "node:http";
-import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { WebSocketServer } from "ws";
 
 const PORT = Number(process.env.PORT || 8787);
@@ -13,8 +13,17 @@ const redeemAttempts = new Map();
 const tokenIndex = new Map();
 const token = () => randomBytes(32).toString("base64url");
 const code = () => Array.from({length: 8}, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[randomInt(32)]).join("");
-const json = (res, status, body) => {
-  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*" });
+const json = (req, res, status, body) => {
+  const headers = {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+    "vary": "Origin",
+  };
+  const origin = req.headers.origin;
+  if (origin && ALLOWED_ORIGINS.has(origin)) headers["access-control-allow-origin"] = origin;
+  res.writeHead(status, headers);
   res.end(JSON.stringify(body));
 };
 const clean = () => {
@@ -37,27 +46,35 @@ const clean = () => {
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGINS.size && !ALLOWED_ORIGINS.has(origin)) {
-    return json(res, 403, { error: "origin_not_allowed" });
+    return json(req, res, 403, { error: "origin_not_allowed" });
   }
   if (req.method === "OPTIONS") {
-    res.writeHead(204, { "access-control-allow-origin": "*", "access-control-allow-methods": "POST,GET,OPTIONS", "access-control-allow-headers": "content-type,authorization" }); return res.end();
+    const headers = {
+      "access-control-allow-methods": "POST,GET,OPTIONS",
+      "access-control-allow-headers": "content-type,authorization",
+      "access-control-max-age": "600",
+      "vary": "Origin",
+    };
+    if (origin && ALLOWED_ORIGINS.has(origin)) headers["access-control-allow-origin"] = origin;
+    res.writeHead(204, headers);
+    return res.end();
   }
-  if (req.method === "GET" && req.url === "/health") return json(res, 200, { ok: true, service: "mirroweb-signaling" });
-  if (req.method !== "POST") return json(res, 404, { error: "not_found" });
+  if (req.method === "GET" && req.url === "/health") return json(req, res, 200, { ok: true, service: "mirroweb-signaling" });
+  if (req.method !== "POST") return json(req, res, 404, { error: "not_found" });
   let body = "";
-  for await (const chunk of req) { body += chunk; if (body.length > 4096) return json(res, 413, { error: "payload_too_large" }); }
+  for await (const chunk of req) { body += chunk; if (body.length > 4096) return json(req, res, 413, { error: "payload_too_large" }); }
   let data;
-  try { data = JSON.parse(body || "{}"); } catch { return json(res, 400, { error: "invalid_json" }); }
+  try { data = JSON.parse(body || "{}"); } catch { return json(req, res, 400, { error: "invalid_json" }); }
   if (req.url === "/api/pair") {
     clean();
     const forwarded = String(req.headers["x-forwarded-for"] || "").split(",").map(x => x.trim()).filter(Boolean);
     const clientIp = forwarded.at(-1) || req.socket.remoteAddress || "unknown";
     const windowStart = Date.now() - 10 * 60 * 1000;
     const recent = (pairAttempts.get(clientIp) || []).filter(timestamp => timestamp > windowStart);
-    if (recent.length >= 20) return json(res, 429, { error: "pair_rate_limited" });
+    if (recent.length >= 20) return json(req, res, 429, { error: "pair_rate_limited" });
     recent.push(Date.now());
     pairAttempts.set(clientIp, recent);
-    if (sessions.size >= 5000) return json(res, 503, { error: "pair_capacity_reached" });
+    if (sessions.size >= 5000) return json(req, res, 503, { error: "pair_capacity_reached" });
     let passcode; do { passcode = code(); } while (codeIndex.has(passcode));
     const id = token();
     const hostToken = token();
@@ -65,7 +82,7 @@ const server = http.createServer(async (req, res) => {
     sessions.set(id, session);
     codeIndex.set(passcode, id);
     tokenIndex.set(hostToken, id);
-    return json(res, 201, { passcode, hostToken, expiresInSeconds: PAIR_TTL_MS / 1000 });
+    return json(req, res, 201, { passcode, hostToken, expiresInSeconds: PAIR_TTL_MS / 1000 });
   }
   if (req.url === "/api/redeem") {
     clean();
@@ -73,21 +90,21 @@ const server = http.createServer(async (req, res) => {
     const clientIp = forwarded.at(-1) || req.socket.remoteAddress || "unknown";
     const windowStart = Date.now() - 10 * 60 * 1000;
     const recent = (redeemAttempts.get(clientIp) || []).filter(timestamp => timestamp > windowStart);
-    if (recent.length >= 30) return json(res, 429, { error: "redeem_rate_limited" });
+    if (recent.length >= 30) return json(req, res, 429, { error: "redeem_rate_limited" });
     recent.push(Date.now());
     redeemAttempts.set(clientIp, recent);
 
     const passcode = String(data.passcode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (passcode.length !== 8) return json(res, 404, { error: "invalid_or_expired_passcode" });
+    if (passcode.length !== 8) return json(req, res, 404, { error: "invalid_or_expired_passcode" });
     const id = codeIndex.get(passcode), session = id && sessions.get(id);
-    if (!session || session.expiresAt <= Date.now() || session.viewerToken) return json(res, 404, { error: "invalid_or_expired_passcode" });
+    if (!session || session.expiresAt <= Date.now() || session.viewerToken) return json(req, res, 404, { error: "invalid_or_expired_passcode" });
     session.viewerToken = token();
     session.expiresAt = Date.now() + SESSION_TTL_MS;
     codeIndex.delete(passcode);
     tokenIndex.set(session.viewerToken, id);
-    return json(res, 200, { sessionId: session.id, viewerToken: session.viewerToken, expiresInSeconds: SESSION_TTL_MS / 1000 });
+    return json(req, res, 200, { sessionId: session.id, viewerToken: session.viewerToken, expiresInSeconds: SESSION_TTL_MS / 1000 });
   }
-  return json(res, 404, { error: "not_found" });
+  return json(req, res, 404, { error: "not_found" });
 });
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 3 * 1024 * 1024 });
