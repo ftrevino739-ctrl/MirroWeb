@@ -80,7 +80,7 @@ wss.on("connection", ws => {
         return;
       }
       const viewer = session.viewer;
-      if (viewer?.readyState === 1) viewer.send(raw, { binary: true });
+      if (viewer?.readyState === 1 && viewer.bufferedAmount < 4 * 1024 * 1024) viewer.send(raw, { binary: true });
       return;
     }
     let msg; try { msg = JSON.parse(raw.toString()); } catch { ws.close(4002, "invalid_json"); return; }
