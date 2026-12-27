@@ -27,6 +27,7 @@ The native GitHub Actions workflow builds Windows, macOS and Linux host binaries
 - Native host UI and persistent computer name.
 - Built-in secure signaling endpoint.
 - One-time pairing code and authenticated host socket.
+- Stop session control that closes the host socket and stops screen capture.
 - JPEG screen frames sent to the paired browser while the viewer is connected.
 - No remote keyboard/mouse control yet.
 - Screen capture requires OS permission and an active paired viewer.
