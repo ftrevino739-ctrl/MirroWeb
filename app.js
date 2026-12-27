@@ -7,6 +7,9 @@
   const button = document.getElementById("redeemButton");
   const disconnectButton = document.getElementById("disconnectButton");
   const status = document.getElementById("connectionStatus");
+  const remoteView = document.getElementById("remoteView");
+  const remoteImage = document.getElementById("remoteImage");
+  let currentFrameUrl = null;
 
   let socket = null;
   let sessionToken = null;
@@ -30,6 +33,8 @@
 
   const closeSession = (message = "Disconnected") => {
     sessionToken = null;
+    if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
+    remoteImage.hidden = true;
     if (socket) {
       const current = socket;
       socket = null;
@@ -86,13 +91,27 @@
         socket.send(JSON.stringify({ type: "auth", role: "viewer", token: sessionToken }));
       });
       socket.addEventListener("message", (message) => {
+        if (message.data instanceof Blob) {
+          if (currentFrameUrl) URL.revokeObjectURL(currentFrameUrl);
+          currentFrameUrl = URL.createObjectURL(message.data);
+          remoteImage.src = currentFrameUrl;
+          remoteImage.hidden = false;
+          const placeholder = remoteView.querySelector("span");
+          if (placeholder) placeholder.hidden = true;
+          setStatus("Receiving live screen frames.", "connected");
+          return;
+        }
         let data;
         try { data = JSON.parse(message.data); } catch { return; }
         if (data.type === "ready" && data.role === "viewer") {
           setStatus("Connected to host. Waiting for screen streaming support.", "connected");
           disconnectButton.disabled = false;
         } else if (data.type === "peer-ready") {
-          setStatus("Host is online. Secure signaling is ready; screen streaming is not implemented yet.", "connected");
+          setStatus("Host is online. Waiting for the first screen frame…", "connected");
+        } else if (data.type === "peer-closed") {
+          setStatus("The other device disconnected.", "error");
+          remoteImage.hidden = true;
+          if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
         } else if (["offer", "answer", "ice", "signal", "video"].includes(data.type)) {
           setStatus("Signaling message received. Media rendering is not implemented yet.", "connected");
         }
@@ -103,6 +122,8 @@
       socket.addEventListener("close", (event) => {
         socket = null;
         sessionToken = null;
+        if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
+        remoteImage.hidden = true;
         button.disabled = false;
         disconnectButton.disabled = true;
         if (event.code !== 1000) setStatus("Connection closed. Redeem a new one-time code to reconnect.", "error");
@@ -118,6 +139,7 @@
   disconnectButton.addEventListener("click", () => closeSession());
   window.addEventListener("beforeunload", () => {
     sessionToken = null;
+    if (currentFrameUrl) URL.revokeObjectURL(currentFrameUrl);
     if (socket) socket.close(1000, "page_unloaded");
   });
 })();
