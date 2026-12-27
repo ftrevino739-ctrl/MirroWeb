@@ -214,7 +214,10 @@ fn run_pairing(
         .filter(|response| response.status().is_success())
         .and_then(|response| response.json::<serde_json::Value>().ok())
         .and_then(|value| serde_json::from_value::<Vec<RTCIceServer>>(value["iceServers"].clone()).ok())
-        .unwrap_or_else(|| vec![RTCIceServer::default().with_urls(vec!["stun:stun.l.google.com:19302".to_owned()])]);
+        .unwrap_or_else(|| vec![RTCIceServer {
+            urls: vec!["stun:stun.l.google.com:19302".to_owned()],
+            ..Default::default()
+        }]);
     let mut webrtc_bridge = WebRtcBridge::new(ice_servers).ok();
 
     events.send(PairEvent::Passcode(pair.passcode.clone())).map_err(|e| e.to_string())?;
