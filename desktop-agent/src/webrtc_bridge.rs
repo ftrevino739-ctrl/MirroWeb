@@ -55,6 +55,7 @@ impl PeerConnectionEventHandler for HostHandler {
         let channel_open = self.channel_open.clone();
         runtime.spawn(Box::pin(async move {
             let mut opened = false;
+            let mut frame_id = 0u32;
             loop {
                 if !opened {
                     match data_channel.poll().await {
@@ -76,7 +77,26 @@ impl PeerConnectionEventHandler for HostHandler {
                         frame = frames.recv().fuse() => {
                             match frame {
                                 Some(frame) => {
-                                    if data_channel.send(frame).await.is_err() {
+                                    let frame_bytes = frame.as_ref();
+                                    if frame_bytes.len() > 4 * 1024 * 1024 {
+                                        continue;
+                                    }
+                                    let chunk_count = frame_bytes.chunks(48 * 1024).len();
+                                    let mut send_failed = false;
+                                    for (index, chunk) in frame_bytes.chunks(48 * 1024).enumerate() {
+                                        let mut packet = BytesMut::with_capacity(12 + chunk.len());
+                                        packet.extend_from_slice(&frame_id.to_be_bytes());
+                                        packet.extend_from_slice(&(index as u16).to_be_bytes());
+                                        packet.extend_from_slice(&(chunk_count as u16).to_be_bytes());
+                                        packet.extend_from_slice(&(frame_bytes.len() as u32).to_be_bytes());
+                                        packet.extend_from_slice(chunk);
+                                        if data_channel.send(packet).await.is_err() {
+                                            send_failed = true;
+                                            break;
+                                        }
+                                    }
+                                    frame_id = frame_id.wrapping_add(1);
+                                    if send_failed {
                                         break;
                                     }
                                 }
