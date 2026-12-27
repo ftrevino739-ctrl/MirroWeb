@@ -19,6 +19,7 @@
   let socket = null;
   let sessionToken = null;
   let remoteControlEnabled = false;
+  let hostAllowsRemoteControl = false;
   let lastPointerSentAt = 0;
 
   const setStatus = (message, state = "idle") => {
@@ -76,6 +77,7 @@
     button.disabled = false;
     disconnectButton.disabled = true;
     remoteControlEnabled = false;
+    hostAllowsRemoteControl = false;
     remoteControlButton.disabled = true;
     remoteControlButton.setAttribute("aria-pressed", "false");
     remoteControlButton.textContent = "Control off";
@@ -86,6 +88,7 @@
     passcodeInput.value = passcodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   });
   remoteControlButton.addEventListener("click", () => {
+    if (!hostAllowsRemoteControl) return;
     if (remoteControlEnabled) {
       ["left","right","middle"].forEach(button => sendInput({ action: "button", button, pressed: false }));
       ["Meta","Control","Shift","Alt"].forEach(key => sendInput({ action: "key", key, pressed: false }));
@@ -198,7 +201,21 @@
         if (data.type === "ready" && data.role === "viewer") {
           setStatus("Connected to host. Waiting for the first screen frame…", "connected");
           disconnectButton.disabled = false;
-          remoteControlButton.disabled = false;
+          remoteControlButton.disabled = true;
+          remoteControlButton.textContent = "Waiting for host";
+        } else if (data.type === "control-status") {
+          const allowed = data.payload?.enabled === true;
+          if (!allowed && remoteControlEnabled) {
+            ["left","right","middle"].forEach(button => sendInput({ action: "button", button, pressed: false }));
+            ["Meta","Control","Shift","Alt"].forEach(key => sendInput({ action: "key", key, pressed: false }));
+          }
+          hostAllowsRemoteControl = allowed;
+          if (!allowed) {
+            remoteControlEnabled = false;
+            remoteControlButton.setAttribute("aria-pressed", "false");
+          }
+          remoteControlButton.disabled = !allowed;
+          remoteControlButton.textContent = allowed ? "Control off" : "Host disabled";
         } else if (data.type === "peer-ready") {
           setStatus("Host is online. Waiting for the first screen frame…", "connected");
           frameState.textContent = "Starting stream";
@@ -220,7 +237,7 @@
         if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
         showEmptyState();
         button.disabled = false; disconnectButton.disabled = true;
-        remoteControlEnabled = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false");
+        remoteControlEnabled = false; hostAllowsRemoteControl = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false");
         frameState.textContent = "Waiting for host";
         if (event.code === 4006) setStatus("The pairing session expired. Generate a new code on the host.", "error");
         else if (event.code !== 1000) setStatus("Connection closed. Redeem a new one-time code to reconnect.", "error");
