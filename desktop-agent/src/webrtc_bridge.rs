@@ -130,11 +130,12 @@ impl WebRtcBridge {
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
         let worker_open = channel_open.clone();
+        let worker_runtime = runtime.clone();
 
         thread::Builder::new()
             .name("mirroweb-webrtc".to_owned())
             .spawn(move || {
-                runtime.block_on(Box::pin(async move {
+                worker_runtime.block_on(Box::pin(async move {
                     let mut peer: Option<Arc<dyn PeerConnection>> = None;
                     while !worker_stop.load(Ordering::Relaxed) {
                         match offer_receiver.try_recv() {
