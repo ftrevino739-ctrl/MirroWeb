@@ -87,7 +87,11 @@ wss.on("connection", ws => {
       role = msg.role; session[role] = ws; authenticated = true; clearTimeout(timer);
       ws.send(JSON.stringify({ type: "ready", role, sessionId: session.id }));
       const peer = session[role === "host" ? "viewer" : "host"];
-      if (peer?.readyState === 1) peer.send(JSON.stringify({ type: "peer-ready" }));
+      if (peer?.readyState === 1) {
+        const notice = JSON.stringify({ type: "peer-ready" });
+        peer.send(notice);
+        ws.send(notice);
+      }
       return;
     }
     if (!["signal", "ice", "offer", "answer", "input", "video"].includes(msg.type)) return;
