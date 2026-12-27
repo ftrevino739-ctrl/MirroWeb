@@ -2,6 +2,7 @@
 
 mod connection;
 mod webrtc_bridge;
+mod video_encoder;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
