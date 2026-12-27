@@ -71,6 +71,10 @@ fn run_pairing(
     events: &Sender<PairEvent>,
     stop: &AtomicBool,
 ) -> Result<(), String> {
+    if stop.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+
     let mut api = Url::parse(wss_url).map_err(|e| format!("Invalid signaling URL: {e}"))?;
     api.set_scheme("https").map_err(|_| "Could not convert WSS address to HTTPS.".to_owned())?;
     api.set_path("/api/pair");
@@ -87,8 +91,14 @@ fn run_pairing(
         return Err(format!("Pairing server rejected the request (HTTP {}).", response.status()));
     }
     let pair: PairResponse = response.json().map_err(|e| format!("Invalid pairing response: {e}"))?;
+    if stop.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     events.send(PairEvent::Passcode(pair.passcode.clone())).map_err(|e| e.to_string())?;
 
+    if stop.load(Ordering::Relaxed) {
+        return Ok(());
+    }
     let mut ws = Url::parse(wss_url).map_err(|e| e.to_string())?;
     ws.set_path("/ws");
     ws.set_query(None);
