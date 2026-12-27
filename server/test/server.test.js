@@ -4,6 +4,7 @@ import { once } from "node:events";
 import WebSocket from "ws";
 
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
+process.env.ALLOWED_ORIGINS = "https://viewer.example";
 const { server, sessions, codeIndex } = await import("../server.mjs");
 
 let baseUrl;
@@ -26,10 +27,33 @@ test("MirroWeb signaling integration", async (t) => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  await t.test("health endpoint reports ready", async () => {
-    const response = await fetch(`${baseUrl}/health`);
+  await t.test("health endpoint reports ready with exact CORS origin", async () => {
+    const response = await fetch(`${baseUrl}/health`, {
+      headers: { origin: "https://viewer.example" }
+    });
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get("access-control-allow-origin"), "https://viewer.example");
+    assert.equal(response.headers.get("vary"), "Origin");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     assert.deepEqual(await response.json(), { ok: true, service: "mirroweb-signaling" });
+  });
+
+  await t.test("unapproved origins are rejected and never receive wildcard CORS", async () => {
+    const rejected = await fetch(`${baseUrl}/health`, {
+      headers: { origin: "https://attacker.example" }
+    });
+    assert.equal(rejected.status, 403);
+    assert.equal(rejected.headers.get("access-control-allow-origin"), null);
+
+    const preflight = await fetch(`${baseUrl}/api/redeem`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "https://attacker.example",
+        "access-control-request-method": "POST"
+      }
+    });
+    assert.equal(preflight.status, 403);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), null);
   });
 
   await t.test("pairing codes are single-use and tokens authenticate both peers", async () => {
