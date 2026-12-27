@@ -35,7 +35,7 @@ jobs:
           - os: windows-latest
             artifact: windows
             extension: ".exe"
-          - os: macos-latest
+          - os: macos-26
             artifact: macos
             extension: ""
     runs-on: ${{ matrix.os }}
