@@ -30,6 +30,21 @@ test("signaling server exposes health and creates one-time host pairing sessions
   const { passcode, hostToken } = await pair.json();
   assert.match(passcode, /^[A-HJ-NP-Z2-9]{8}$/);
 
+  for (let i = 0; i < 19; i++) {
+    const extra = await fetch(`${base}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}"
+    });
+    assert.equal(extra.status, 201);
+  }
+  const throttled = await fetch(`${base}/api/pair`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}"
+  });
+  assert.equal(throttled.status, 429);
+
   const blockedOrigin = await fetch(`${base}/api/redeem`, {
     method: "POST",
     headers: { "content-type": "application/json", origin: "https://evil.example" },
