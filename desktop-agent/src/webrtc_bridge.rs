@@ -37,8 +37,7 @@ impl PeerConnectionEventHandler for HostHandler {
 
     async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
         if state == RTCPeerConnectionState::Failed ||
-            state == RTCPeerConnectionState::Closed ||
-            state == RTCPeerConnectionState::Disconnected {
+            state == RTCPeerConnectionState::Closed {
             self.channel_open.store(false, Ordering::Relaxed);
         }
     }
