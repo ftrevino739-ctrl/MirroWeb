@@ -51,7 +51,7 @@ mod tests {
     fn rejects_invalid_rgb_dimensions_and_lengths() {
         let mut encoder = ScreenVideoEncoder::new().expect("encoder should initialize");
         assert!(encoder.encode_rgb(&[0; 12], 3, 2).is_err());
-        assert!(encoder.encode_rgb(&[0; 12], 2, 2).is_err());
+        assert!(encoder.encode_rgb(&[0; 11], 2, 2).is_err());
     }
 
     #[test]
