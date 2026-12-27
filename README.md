@@ -20,9 +20,9 @@ MirroWeb is a browser-based workspace with an optional Rust host companion for a
 
 ## Not implemented yet
 
-- Live screen transport from the Rust Host to the browser.
-- WebRTC negotiation/ICE handling or an alternative encoded-frame streaming protocol.
-- Rendering remote video in the browser.
+- [x] Initial JPEG screen-frame transport from the Rust Host to the authenticated browser viewer (implementation added; CI and real-device verification pending).
+- WebRTC negotiation/ICE handling (the current prototype uses JPEG frames over the authenticated WebSocket).
+- [x] Browser renders incoming JPEG frames in the remote screen panel (implementation added; real session verification pending).
 - Remote keyboard and mouse input.
 - Explicit local approval, permission/revocation UX and end-to-end device testing on macOS, Windows and Linux.
 - A production signaling deployment and TURN relay.
