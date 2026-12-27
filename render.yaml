@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: mirroweb-signaling-ftrevino
+    runtime: node
+    plan: starter
+    region: ohio
+    rootDir: server
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ALLOWED_ORIGINS
+        value: https://ftrevino739-ctrl.github.io
