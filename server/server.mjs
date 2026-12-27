@@ -148,7 +148,6 @@ const isAllowedPeerMessage = (role, msg) => {
   if (msg.type === "ice") return (role === "host" || role === "viewer") && isValidIceCandidate(msg.payload);
   if (msg.type === "input") return role === "viewer" && msg.payload && typeof msg.payload === "object" && !Array.isArray(msg.payload);
   if (msg.type === "control-status") return role === "host" && msg.payload && typeof msg.payload.enabled === "boolean";
-  if (msg.type === "signal") return true;
   return false;
 };
 const wss = new WebSocketServer({ noServer: true, maxPayload: 3 * 1024 * 1024 });
