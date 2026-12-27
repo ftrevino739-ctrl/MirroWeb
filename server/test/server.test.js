@@ -9,6 +9,11 @@ const { server, wss, sessions, codeIndex, clean, stopMaintenance } = await impor
 
 let baseUrl;
 let wsUrl;
+const sockets = new Set();
+server.on("connection", socket => {
+  sockets.add(socket);
+  socket.on("close", () => sockets.delete(socket));
+});
 
 const withTimeout = (promise, label, milliseconds = 10000) => new Promise((resolve, reject) => {
   const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), milliseconds);
@@ -28,12 +33,11 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
   t.after(() => {
     stopMaintenance();
     for (const client of wss.clients) client.terminate();
+    for (const socket of sockets) socket.destroy();
     sessions.clear();
     codeIndex.clear();
     server.closeAllConnections();
     server.close();
-    console.log("MIRROWEB_TEST_ACTIVE_HANDLES", process._getActiveHandles().map(handle => handle.constructor?.name ?? "unknown"));
-    console.log("MIRROWEB_TEST_ACTIVE_REQUESTS", process._getActiveRequests().map(request => request.constructor?.name ?? "unknown"));
   });
 
   await t.test("health endpoint reports ready with exact CORS origin", async () => {
