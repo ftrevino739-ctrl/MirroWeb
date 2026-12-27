@@ -364,7 +364,7 @@ impl eframe::App for MirroWebHost {
                         ui.spinner();
                     }
                 });
-                ui.small("A screenshot is captured only when you press the button. It stays inside this application.");
+                ui.small("Local preview is manual. During an authenticated remote session, compressed frames are sent to the paired browser.");
                 if !self.preview_info.is_empty() {
                     ui.add_space(8.0);
                     ui.small(&self.preview_info);
