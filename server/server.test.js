@@ -83,10 +83,8 @@ test("signaling server exposes health and protects host pairing endpoint", async
   assert.equal(viewerCloseCode, 4005);
 
   const hostClosed = new Promise(resolve => host.once("close", resolve));
-  const viewerClosed = new Promise(resolve => viewer.once("close", resolve));
   host.close();
-  viewer.close();
-  await Promise.all([hostClosed, viewerClosed]);
+  await hostClosed;
 
   const replay = await fetch(`${base}/api/redeem`, {
     method: "POST",
