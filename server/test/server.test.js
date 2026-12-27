@@ -32,6 +32,8 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     codeIndex.clear();
     server.closeAllConnections();
     server.close();
+    console.log("MIRROWEB_TEST_ACTIVE_HANDLES", process._getActiveHandles().map(handle => handle.constructor?.name ?? "unknown"));
+    console.log("MIRROWEB_TEST_ACTIVE_REQUESTS", process._getActiveRequests().map(request => request.constructor?.name ?? "unknown"));
   });
 
   await t.test("health endpoint reports ready with exact CORS origin", async () => {
