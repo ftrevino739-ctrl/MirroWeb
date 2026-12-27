@@ -148,7 +148,8 @@
         if (placeholder) placeholder.hidden = false;
         button.disabled = false;
         disconnectButton.disabled = true;
-        if (event.code !== 1000) setStatus("Connection closed. Redeem a new one-time code to reconnect.", "error");
+        if (event.code === 4006) setStatus("The pairing session expired. Generate a new code on the host.", "error");
+        else if (event.code !== 1000) setStatus("Connection closed. Redeem a new one-time code to reconnect.", "error");
         else setStatus("Disconnected");
       });
     } catch (error) {
