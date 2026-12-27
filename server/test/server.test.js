@@ -20,7 +20,7 @@ const withTimeout = (promise, label, milliseconds = 10000) => new Promise((resol
 const fetchWithTimeout = (url, options = {}) =>
   fetch(url, { ...options, signal: AbortSignal.timeout(5000) });
 
-test("MirroWeb signaling integration", async (t) => {
+test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
   server.listen(0, "127.0.0.1");
   await withTimeout(once(server, "listening"), "HTTP server listening", 5000)
   const address = server.address();
@@ -47,7 +47,7 @@ test("MirroWeb signaling integration", async (t) => {
   });
 
   await t.test("approved origins receive a scoped preflight response", async () => {
-    const response = await fetch(`${baseUrl}/api/redeem`, {
+    const response = await fetchWithTimeout(`${baseUrl}/api/redeem`, {
       method: "OPTIONS",
       headers: {
         origin: "https://viewer.example",
@@ -62,13 +62,13 @@ test("MirroWeb signaling integration", async (t) => {
   });
 
   await t.test("unapproved origins are rejected and never receive wildcard CORS", async () => {
-    const rejected = await fetch(`${baseUrl}/health`, {
+    const rejected = await fetchWithTimeout(`${baseUrl}/health`, {
       headers: { origin: "https://attacker.example" }
     });
     assert.equal(rejected.status, 403);
     assert.equal(rejected.headers.get("access-control-allow-origin"), null);
 
-    const preflight = await fetch(`${baseUrl}/api/redeem`, {
+    const preflight = await fetchWithTimeout(`${baseUrl}/api/redeem`, {
       method: "OPTIONS",
       headers: {
         origin: "https://attacker.example",
@@ -80,7 +80,7 @@ test("MirroWeb signaling integration", async (t) => {
   });
 
   await t.test("pairing codes are single-use and tokens authenticate both peers", async () => {
-    const pairResponse = await fetch(`${baseUrl}/api/pair`, {
+    const pairResponse = await fetchWithTimeout(`${baseUrl}/api/pair`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}"
@@ -91,7 +91,7 @@ test("MirroWeb signaling integration", async (t) => {
     assert.equal(typeof pair.hostToken, "string");
     assert.equal(pair.expiresInSeconds, 300);
 
-    const redeemResponse = await fetch(`${baseUrl}/api/redeem`, {
+    const redeemResponse = await fetchWithTimeout(`${baseUrl}/api/redeem`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ passcode: pair.passcode })
@@ -101,7 +101,7 @@ test("MirroWeb signaling integration", async (t) => {
     assert.equal(typeof viewer.viewerToken, "string");
     assert.equal(viewer.expiresInSeconds, 3600);
 
-    const replay = await fetch(`${baseUrl}/api/redeem`, {
+    const replay = await fetchWithTimeout(`${baseUrl}/api/redeem`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ passcode: pair.passcode })
@@ -145,7 +145,7 @@ test("MirroWeb signaling integration", async (t) => {
   });
 
   await t.test("expired sessions close the connected host socket", async () => {
-    const pairResponse = await fetch(`${baseUrl}/api/pair`, {
+    const pairResponse = await fetchWithTimeout(`${baseUrl}/api/pair`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: "{}"
@@ -172,14 +172,14 @@ test("MirroWeb signaling integration", async (t) => {
 
   await t.test("malformed passcodes are rejected and redemption attempts are rate limited", async () => {
     for (let attempt = 0; attempt < 28; attempt += 1) {
-      const response = await fetch(`${baseUrl}/api/redeem`, {
+      const response = await fetchWithTimeout(`${baseUrl}/api/redeem`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ passcode: "123" })
       });
       assert.equal(response.status, 404);
     }
-    const limited = await fetch(`${baseUrl}/api/redeem`, {
+    const limited = await fetchWithTimeout(`${baseUrl}/api/redeem`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ passcode: "123" })
