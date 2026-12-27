@@ -159,7 +159,7 @@ wss.on("connection", ws => {
       }
       return;
     }
-    if (!["signal", "ice", "offer", "answer", "input", "video"].includes(msg.type)) return;
+    if (!["signal", "ice", "offer", "answer", "input", "video", "control-status"].includes(msg.type)) return;
     if (role === "viewer" && !["signal", "ice", "offer", "answer", "input"].includes(msg.type)) return;
     const peer = session[role === "host" ? "viewer" : "host"];
     if (peer?.readyState === 1) peer.send(JSON.stringify({ type: msg.type, payload: msg.payload }));
