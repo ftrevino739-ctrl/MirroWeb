@@ -35,6 +35,8 @@
     sessionToken = null;
     if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
     remoteImage.hidden = true;
+    const placeholder = remoteView.querySelector("span");
+    if (placeholder) placeholder.hidden = false;
     if (socket) {
       const current = socket;
       socket = null;
@@ -93,7 +95,8 @@
       socket.addEventListener("message", (message) => {
         if (message.data instanceof Blob) {
           if (currentFrameUrl) URL.revokeObjectURL(currentFrameUrl);
-          currentFrameUrl = URL.createObjectURL(message.data);
+          const jpegFrame = new Blob([message.data], { type: "image/jpeg" });
+          currentFrameUrl = URL.createObjectURL(jpegFrame);
           remoteImage.src = currentFrameUrl;
           remoteImage.hidden = false;
           const placeholder = remoteView.querySelector("span");
@@ -112,6 +115,8 @@
           setStatus("The other device disconnected.", "error");
           remoteImage.hidden = true;
           if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
+          const placeholder = remoteView.querySelector("span");
+          if (placeholder) placeholder.hidden = false;
         } else if (["offer", "answer", "ice", "signal", "video"].includes(data.type)) {
           setStatus("Signaling message received. Media negotiation is not active; this session uses JPEG screen frames.", "connected");
         }
@@ -124,6 +129,8 @@
         sessionToken = null;
         if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
         remoteImage.hidden = true;
+        const placeholder = remoteView.querySelector("span");
+        if (placeholder) placeholder.hidden = false;
         button.disabled = false;
         disconnectButton.disabled = true;
         if (event.code !== 1000) setStatus("Connection closed. Redeem a new one-time code to reconnect.", "error");
