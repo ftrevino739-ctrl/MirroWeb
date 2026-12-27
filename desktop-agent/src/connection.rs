@@ -1,6 +1,14 @@
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, ImageBuffer, Rgba};
 use serde::Deserialize;
-use std::{io::Cursor, sync::mpsc::Sender, time::{Duration, Instant}};
+use std::{
+    io::Cursor,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::Sender,
+        Arc,
+    },
+    time::{Duration, Instant},
+};
 use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Message};
 use url::Url;
 use xcap::Monitor;
@@ -25,8 +33,9 @@ pub fn pair_and_wait(
     wss_url: &str,
     events: Sender<PairEvent>,
     repaint: eframe::egui::Context,
+    stop: Arc<AtomicBool>,
 ) {
-    let result = run_pairing(wss_url, &events);
+    let result = run_pairing(wss_url, &events, &stop);
     if let Err(error) = result {
         let _ = events.send(PairEvent::Failed(error));
     }
@@ -54,7 +63,11 @@ fn capture_jpeg() -> Result<Vec<u8>, String> {
     Ok(output.into_inner())
 }
 
-fn run_pairing(wss_url: &str, events: &Sender<PairEvent>) -> Result<(), String> {
+fn run_pairing(
+    wss_url: &str,
+    events: &Sender<PairEvent>,
+    stop: &AtomicBool,
+) -> Result<(), String> {
     let mut api = Url::parse(wss_url).map_err(|e| format!("Invalid signaling URL: {e}"))?;
     api.set_scheme("https").map_err(|_| "Could not convert WSS address to HTTPS.".to_owned())?;
     api.set_path("/api/pair");
@@ -93,6 +106,11 @@ fn run_pairing(wss_url: &str, events: &Sender<PairEvent>) -> Result<(), String> 
     let mut next_frame = Instant::now();
     let mut last_capture_error = Instant::now() - Duration::from_secs(10);
     loop {
+        if stop.load(Ordering::Relaxed) {
+            let _ = socket.close(None);
+            return Ok(());
+        }
+
         match socket.read() {
             Ok(Message::Text(text)) => {
                 let msg: serde_json::Value = serde_json::from_str(&text)
