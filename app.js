@@ -86,6 +86,10 @@
     passcodeInput.value = passcodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
   });
   remoteControlButton.addEventListener("click", () => {
+    if (remoteControlEnabled) {
+      ["left","right","middle"].forEach(button => sendInput({ action: "button", button, pressed: false }));
+      ["Meta","Control","Shift","Alt"].forEach(key => sendInput({ action: "key", key, pressed: false }));
+    }
     remoteControlEnabled = !remoteControlEnabled;
     remoteControlButton.setAttribute("aria-pressed", String(remoteControlEnabled));
     remoteControlButton.textContent = remoteControlEnabled ? "Control on" : "Control off";
