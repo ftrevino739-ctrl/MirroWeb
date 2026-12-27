@@ -122,12 +122,24 @@
     if (deltaY) sendInput({ action: "scroll", deltaY });
     event.preventDefault();
   }, { passive: false });
+  const specialKeys = ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Meta","Control","Shift","Alt"];
   remoteView.addEventListener("keydown", (event) => {
     if (!remoteControlEnabled) return;
     if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) sendInput({ action: "text", value: event.key });
-    else if (["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," "].includes(event.key)) sendInput({ action: "key", key: event.key });
+    else if (specialKeys.includes(event.key) || event.key.length === 1) sendInput({ action: "key", key: event.key, pressed: true });
     else return;
     event.preventDefault();
+  });
+  remoteView.addEventListener("keyup", (event) => {
+    if (!remoteControlEnabled) return;
+    if (specialKeys.includes(event.key) || (event.key.length === 1 && (event.metaKey || event.ctrlKey || event.altKey))) {
+      sendInput({ action: "key", key: event.key, pressed: false });
+      event.preventDefault();
+    }
+  });
+  remoteView.addEventListener("blur", () => {
+    if (!remoteControlEnabled) return;
+    ["Meta","Control","Shift","Alt"].forEach(key => sendInput({ action: "key", key, pressed: false }));
   });
   fullscreenButton.addEventListener("click", async () => {
     try {
