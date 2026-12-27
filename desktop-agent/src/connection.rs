@@ -5,9 +5,10 @@ use std::{
     io::Cursor,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::Sender,
+        mpsc::{self, Sender, TryRecvError, TrySendError},
         Arc,
     },
+    thread,
     time::{Duration, Instant},
 };
 use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Message};
@@ -60,7 +61,7 @@ fn capture_jpeg() -> Result<Vec<u8>, String> {
     let (width, height) = (image.width(), image.height());
     let rgba: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_raw(width, height, image.into_raw())
         .ok_or_else(|| "Could not encode captured display pixels.".to_owned())?;
-    let scaled = image::DynamicImage::ImageRgba8(rgba).resize(1600, 900, FilterType::Triangle).to_rgb8();
+    let scaled = image::DynamicImage::ImageRgba8(rgba).thumbnail(1600, 900).to_rgb8();
     let mut output = Cursor::new(Vec::new());
     JpegEncoder::new_with_quality(&mut output, 58)
         .encode_image(&image::DynamicImage::ImageRgb8(scaled))
@@ -224,7 +225,33 @@ fn run_pairing(
 
     let mut paired = false;
     let mut viewer_ready = false;
-    let mut next_frame = Instant::now();
+    let stream_active = Arc::new(AtomicBool::new(false));
+    let capture_stop = Arc::new(AtomicBool::new(false));
+    let worker_stop = capture_stop.clone();
+    let worker_active = stream_active.clone();
+    let (frame_tx, frame_rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        while !worker_stop.load(Ordering::Relaxed) {
+            if worker_active.load(Ordering::Relaxed) {
+                match capture_jpeg() {
+                    Ok(frame) => match frame_tx.try_send(Ok(frame)) {
+                        Ok(()) | Err(TrySendError::Full(_)) => {}
+                        Err(TrySendError::Disconnected(_)) => break,
+                    },
+                    Err(error) => match frame_tx.try_send(Err(error)) {
+                        Ok(()) | Err(TrySendError::Full(_)) => {}
+                        Err(TrySendError::Disconnected(_)) => break,
+                    },
+                }
+            }
+            thread::sleep(Duration::from_millis(120));
+        }
+    });
+    struct CaptureWorkerGuard(Arc<AtomicBool>);
+    impl Drop for CaptureWorkerGuard {
+        fn drop(&mut self) { self.0.store(true, Ordering::Relaxed); }
+    }
+    let _capture_worker_guard = CaptureWorkerGuard(capture_stop);
     let mut last_capture_error = Instant::now() - Duration::from_secs(10);
     let mut input_backend: Option<Enigo> = None;
     let mut input_backend_attempted = false;
@@ -262,9 +289,10 @@ fn run_pairing(
                 } else if msg["type"] == "peer-ready" {
                     viewer_ready = true;
                     events.send(PairEvent::StreamStatus("Browser connected. Starting screen stream…".into())).ok();
-                    next_frame = Instant::now();
+                    stream_active.store(true, Ordering::Relaxed);
                 } else if msg["type"] == "peer-closed" {
                     viewer_ready = false;
+                    stream_active.store(false, Ordering::Relaxed);
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
                     input_backend = None;
                 } else if msg["type"] == "input" && control_enabled.load(Ordering::Relaxed) {
@@ -297,21 +325,22 @@ fn run_pairing(
             Err(error) => return Err(format!("Signaling socket error: {error}")),
         }
 
-        if paired && viewer_ready && Instant::now() >= next_frame {
-            match capture_jpeg() {
-                Ok(frame) => {
+        if paired && viewer_ready {
+            match frame_rx.try_recv() {
+                Ok(Ok(frame)) => {
                     socket.send(Message::Binary(frame.into()))
                         .map_err(|e| format!("Could not send screen frame: {e}"))?;
-                    next_frame = Instant::now() + Duration::from_millis(120);
                 }
-                Err(error) => {
+                Ok(Err(error)) => {
                     if last_capture_error.elapsed() >= Duration::from_secs(5) {
                         events.send(PairEvent::StreamStatus(error)).ok();
                         last_capture_error = Instant::now();
                     }
-                    next_frame = Instant::now() + Duration::from_secs(2);
                 }
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => {}
             }
+        } else {
+            let _ = frame_rx.try_recv();
         }
     }
     Ok(())
