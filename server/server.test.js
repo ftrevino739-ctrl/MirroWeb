@@ -57,10 +57,18 @@ test("signaling server exposes health and protects host pairing endpoint", async
     viewer.once("error", reject);
   });
   const viewerReadyPromise = new Promise(resolve => viewer.once("message", raw => resolve(JSON.parse(raw.toString()))));
+  const viewerPeerReadyPromise = new Promise(resolve => {
+    const handler = raw => {
+      const message = JSON.parse(raw.toString());
+      if (message.type === "peer-ready") { viewer.off("message", handler); resolve(message); }
+    };
+    viewer.on("message", handler);
+  });
   const peerReadyPromise = new Promise(resolve => host.once("message", raw => resolve(JSON.parse(raw.toString()))));
   viewer.send(JSON.stringify({ type: "auth", role: "viewer", token: viewerToken }));
   assert.equal((await viewerReadyPromise).role, "viewer");
   assert.equal((await peerReadyPromise).type, "peer-ready");
+  assert.equal((await viewerPeerReadyPromise).type, "peer-ready");
 
   const offerPromise = new Promise(resolve => viewer.once("message", raw => resolve(JSON.parse(raw.toString()))));
   host.send(JSON.stringify({ type: "offer", payload: { sdp: "test-offer" } }));
