@@ -66,6 +66,13 @@ test("signaling server exposes health and protects host pairing endpoint", async
   host.send(JSON.stringify({ type: "offer", payload: { sdp: "test-offer" } }));
   assert.deepEqual(await offerPromise, { type: "offer", payload: { sdp: "test-offer" } });
 
+  const frame = Buffer.from([0xff, 0xd8, 0x00, 0xff, 0xd9]);
+  const framePromise = new Promise(resolve => viewer.once("message", (data, isBinary) => resolve({ data, isBinary })));
+  host.send(frame, { binary: true });
+  const receivedFrame = await framePromise;
+  assert.equal(receivedFrame.isBinary, true);
+  assert.deepEqual(receivedFrame.data, frame);
+
   const inputPromise = new Promise(resolve => host.once("message", raw => resolve(JSON.parse(raw.toString()))));
   viewer.send(JSON.stringify({ type: "input", payload: { action: "test-input" } }));
   assert.deepEqual(await inputPromise, { type: "input", payload: { action: "test-input" } });
