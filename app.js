@@ -104,7 +104,7 @@
         let data;
         try { data = JSON.parse(message.data); } catch { return; }
         if (data.type === "ready" && data.role === "viewer") {
-          setStatus("Connected to host. Waiting for screen streaming support.", "connected");
+          setStatus("Connected to host. Waiting for the first screen frame…", "connected");
           disconnectButton.disabled = false;
         } else if (data.type === "peer-ready") {
           setStatus("Host is online. Waiting for the first screen frame…", "connected");
@@ -113,7 +113,7 @@
           remoteImage.hidden = true;
           if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
         } else if (["offer", "answer", "ice", "signal", "video"].includes(data.type)) {
-          setStatus("Signaling message received. Media rendering is not implemented yet.", "connected");
+          setStatus("Signaling message received. Media negotiation is not active; this session uses JPEG screen frames.", "connected");
         }
       });
       socket.addEventListener("error", () => {
