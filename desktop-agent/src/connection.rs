@@ -140,7 +140,12 @@ fn run_pairing(
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
                 }
             }
-            Ok(Message::Close(_)) => break,
+            Ok(Message::Close(frame)) => {
+                if frame.as_ref().is_some_and(|frame| frame.reason == "session_expired") {
+                    return Err("Pairing session expired. Generate a new code.".to_owned());
+                }
+                break;
+            },
             Ok(Message::Ping(data)) => socket.send(Message::Pong(data)).map_err(|e| e.to_string())?,
             Ok(_) => {}
             Err(WsError::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
