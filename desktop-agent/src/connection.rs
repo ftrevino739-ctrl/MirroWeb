@@ -141,7 +141,7 @@ fn run_pairing(
                 }
             }
             Ok(Message::Close(frame)) => {
-                if frame.as_ref().is_some_and(|frame| frame.reason == "session_expired") {
+                if frame.as_ref().is_some_and(|frame| frame.reason.to_string() == "session_expired") {
                     return Err("Pairing session expired. Generate a new code.".to_owned());
                 }
                 break;
