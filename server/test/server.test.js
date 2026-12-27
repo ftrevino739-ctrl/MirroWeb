@@ -10,17 +10,19 @@ const { server, wss, sessions, codeIndex, clean } = await import("../server.mjs"
 let baseUrl;
 let wsUrl;
 
-const withTimeout = (promise, label, milliseconds = 10000) => Promise.race([
-  promise,
-  new Promise((_, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), milliseconds);
-    timer.unref?.();
-  })
-]);
+const withTimeout = (promise, label, milliseconds = 10000) => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), milliseconds);
+  Promise.resolve(promise).then(
+    value => { clearTimeout(timer); resolve(value); },
+    error => { clearTimeout(timer); reject(error); }
+  );
+});
+const fetchWithTimeout = (url, options = {}) =>
+  fetch(url, { ...options, signal: AbortSignal.timeout(5000) });
 
 test("MirroWeb signaling integration", async (t) => {
   server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  await withTimeout(once(server, "listening"), "HTTP server listening", 5000)
   const address = server.address();
   baseUrl = `http://127.0.0.1:${address.port}`;
   wsUrl = `ws://127.0.0.1:${address.port}/ws`;
@@ -34,7 +36,7 @@ test("MirroWeb signaling integration", async (t) => {
   });
 
   await t.test("health endpoint reports ready with exact CORS origin", async () => {
-    const response = await fetch(`${baseUrl}/health`, {
+    const response = await fetchWithTimeout(`${baseUrl}/health`, {
       headers: { origin: "https://viewer.example" }
     });
     assert.equal(response.status, 200);
