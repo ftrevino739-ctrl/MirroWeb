@@ -164,4 +164,4 @@ setInterval(clean, 30_000).unref();
 if (process.env.MIRROWEB_TEST_NO_LISTEN !== "1") {
   server.listen(PORT, "0.0.0.0", () => console.log(`MirroWeb signaling listening on :${PORT}`));
 }
-export { server, sessions, codeIndex, clean };
+export { server, wss, sessions, codeIndex, clean };
