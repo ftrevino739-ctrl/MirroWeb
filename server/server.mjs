@@ -20,6 +20,12 @@ const clean = () => {
   for (const [id, s] of sessions) if (s.expiresAt <= now) {
     codeIndex.delete(s.code); sessions.delete(id);
   }
+  const cutoff = now - 10 * 60 * 1000;
+  for (const [ip, attempts] of pairAttempts) {
+    const recent = attempts.filter(timestamp => timestamp > cutoff);
+    if (recent.length) pairAttempts.set(ip, recent);
+    else pairAttempts.delete(ip);
+  }
 };
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin;
