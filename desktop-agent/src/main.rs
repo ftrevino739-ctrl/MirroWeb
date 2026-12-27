@@ -7,7 +7,11 @@ use serde::{Deserialize, Serialize};
 use std::{
     fs,
     path::PathBuf,
-    sync::mpsc::{self, Receiver},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver},
+        Arc,
+    },
     thread,
 };
 
@@ -129,6 +133,7 @@ struct MirroWebHost {
     capture_pending: bool,
     capture_receiver: Option<Receiver<CaptureResult>>,
     connection_receiver: Option<Receiver<connection::PairEvent>>,
+    stop_signal: Option<Arc<AtomicBool>>,
     pairing_pending: bool,
     connected: bool,
     passcode: String,
@@ -145,6 +150,7 @@ impl Default for MirroWebHost {
             capture_pending: false,
             capture_receiver: None,
             connection_receiver: None,
+            stop_signal: None,
             pairing_pending: false,
             connected: false,
             passcode: String::new(),
@@ -176,12 +182,14 @@ impl MirroWebHost {
         }
         let (tx, rx) = mpsc::channel();
         self.connection_receiver = Some(rx);
+        let stop = Arc::new(AtomicBool::new(false));
+        self.stop_signal = Some(stop.clone());
         self.pairing_pending = true;
         self.passcode.clear();
         self.status = "Requesting a one-time passcode…".to_owned();
         let url = self.config.signaling_url.clone();
         let repaint = ctx.clone();
-        thread::spawn(move || connection::pair_and_wait(&url, tx, repaint));
+        thread::spawn(move || connection::pair_and_wait(&url, tx, repaint, stop));
     }
 
     fn collect_connection(&mut self, ctx: &egui::Context) {
@@ -195,12 +203,19 @@ impl MirroWebHost {
                 connection::PairEvent::Passcode(code) => { self.passcode = code; self.status = "Waiting for browser to redeem the code…".into(); }
                 connection::PairEvent::Connected => { self.connected = true; self.status = "Browser paired. Waiting for viewer…".into(); }
                 connection::PairEvent::StreamStatus(message) => { self.status = message; }
-                connection::PairEvent::Failed(error) => { self.connected = false; self.status = error; self.pairing_pending = false; self.connection_receiver = None; }
-                connection::PairEvent::Closed => { self.connected = false; self.status = "Signaling connection closed.".into(); self.pairing_pending = false; self.connection_receiver = None; }
+                connection::PairEvent::Failed(error) => { self.connected = false; self.status = error; self.pairing_pending = false; self.connection_receiver = None; self.stop_signal = None; }
+                connection::PairEvent::Closed => { self.connected = false; self.status = "Session stopped.".into(); self.pairing_pending = false; self.connection_receiver = None; self.stop_signal = None; }
             }
         }
         if self.pairing_pending {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+    }
+
+    fn stop_session(&mut self) {
+        if let Some(stop) = &self.stop_signal {
+            stop.store(true, Ordering::Relaxed);
+            self.status = "Stopping screen sharing…".to_owned();
         }
     }
 
@@ -310,7 +325,12 @@ impl eframe::App for MirroWebHost {
                     if ui.add_enabled(!self.pairing_pending, egui::Button::new("Generate pairing code")).clicked() {
                         self.start_pairing(ctx);
                     }
-                    if self.pairing_pending { ui.spinner(); }
+                    if self.pairing_pending {
+                        ui.spinner();
+                        if ui.button("Stop session").clicked() {
+                            self.stop_session();
+                        }
+                    }
                 });
                 if !self.passcode.is_empty() {
                     ui.add_space(8.0);
