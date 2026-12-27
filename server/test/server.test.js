@@ -5,7 +5,7 @@ import WebSocket from "ws";
 
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
 process.env.ALLOWED_ORIGINS = "https://viewer.example";
-const { server, sessions, codeIndex } = await import("../server.mjs");
+const { server, sessions, codeIndex, clean } = await import("../server.mjs");
 
 let baseUrl;
 let wsUrl;
@@ -132,6 +132,32 @@ test("MirroWeb signaling integration", async (t) => {
     host.close();
     browser.close();
     await Promise.all([once(host, "close"), once(browser, "close")]);
+  });
+
+  await t.test("expired sessions close the connected host socket", async () => {
+    const pairResponse = await fetch(`${baseUrl}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}"
+    });
+    assert.equal(pairResponse.status, 201);
+    const pair = await pairResponse.json();
+    const sessionId = codeIndex.get(pair.passcode);
+    const session = sessions.get(sessionId);
+
+    const host = new WebSocket(wsUrl);
+    await once(host, "open");
+    const ready = once(host, "message");
+    host.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
+    assert.equal(JSON.parse((await ready)[0].toString()).type, "ready");
+
+    const closed = once(host, "close");
+    session.expiresAt = Date.now() - 1;
+    clean();
+    const [closeCode, reason] = await closed;
+    assert.equal(closeCode, 4006);
+    assert.equal(reason.toString(), "session_expired");
+    assert.equal(sessions.has(sessionId), false);
   });
 
   await t.test("malformed passcodes are rejected and redemption attempts are rate limited", async () => {
