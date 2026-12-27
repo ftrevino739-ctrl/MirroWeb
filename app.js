@@ -9,6 +9,7 @@
   const remoteView = document.getElementById("remoteView");
   const remoteImage = document.getElementById("remoteImage");
   let currentFrameUrl = null;
+  let frameWatchdog = null;
 
   const SIGNALING_SERVER = "https://mirroweb.onrender.com";
   let socket = null;
@@ -31,7 +32,23 @@
     return url;
   };
 
+  const clearFrameWatchdog = () => {
+    if (frameWatchdog !== null) {
+      clearTimeout(frameWatchdog);
+      frameWatchdog = null;
+    }
+  };
+
+  const watchForFirstFrame = () => {
+    clearFrameWatchdog();
+    frameWatchdog = setTimeout(() => {
+      frameWatchdog = null;
+      setStatus("Host connected, but no screen frame arrived. Check the host's screen-capture permission.", "error");
+    }, 12000);
+  };
+
   const closeSession = (message = "Disconnected") => {
+    clearFrameWatchdog();
     sessionToken = null;
     if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
     remoteImage.hidden = true;
@@ -88,6 +105,7 @@
       });
       socket.addEventListener("message", (message) => {
         if (message.data instanceof Blob) {
+          clearFrameWatchdog();
           if (currentFrameUrl) URL.revokeObjectURL(currentFrameUrl);
           const jpegFrame = new Blob([message.data], { type: "image/jpeg" });
           currentFrameUrl = URL.createObjectURL(jpegFrame);
@@ -105,7 +123,9 @@
           disconnectButton.disabled = false;
         } else if (data.type === "peer-ready") {
           setStatus("Host is online. Waiting for the first screen frame…", "connected");
+          watchForFirstFrame();
         } else if (data.type === "peer-closed") {
+          clearFrameWatchdog();
           setStatus("The other device disconnected.", "error");
           remoteImage.hidden = true;
           if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
@@ -119,6 +139,7 @@
         setStatus("Could not connect to signaling server. Check its URL and deployment.", "error");
       });
       socket.addEventListener("close", (event) => {
+        clearFrameWatchdog();
         socket = null;
         sessionToken = null;
         if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
