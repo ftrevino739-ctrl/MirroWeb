@@ -213,7 +213,7 @@ impl WebRtcBridge {
     }
 
     pub fn try_send_frame(&self, frame: &[u8]) -> bool {
-        if !self.is_open() {
+        if !self.is_open() || frame.len() > 4 * 1024 * 1024 {
             return false;
         }
         self.frame_sender.try_send(BytesMut::from(frame)).is_ok()
