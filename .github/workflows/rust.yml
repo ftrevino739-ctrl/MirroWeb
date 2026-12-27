@@ -38,6 +38,7 @@ jobs:
             artifact: macos
             extension: ""
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux graphics dependencies
