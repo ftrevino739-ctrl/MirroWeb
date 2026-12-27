@@ -2,7 +2,6 @@
   "use strict";
 
   const form = document.getElementById("redeemForm");
-  const serverInput = document.getElementById("serverUrl");
   const passcodeInput = document.getElementById("passcode");
   const button = document.getElementById("redeemButton");
   const disconnectButton = document.getElementById("disconnectButton");
@@ -11,6 +10,7 @@
   const remoteImage = document.getElementById("remoteImage");
   let currentFrameUrl = null;
 
+  const SIGNALING_SERVER = "https://mirroweb-signaling-ftrevino.onrender.com";
   let socket = null;
   let sessionToken = null;
 
@@ -55,13 +55,7 @@
     event.preventDefault();
     if (socket || button.disabled) return;
 
-    let base;
-    try {
-      base = normalizeServer(serverInput.value.trim());
-    } catch (error) {
-      setStatus(error.message, "error");
-      return;
-    }
+    const base = normalizeServer(SIGNALING_SERVER);
 
     button.disabled = true;
     setStatus("Redeeming one-time code…");
