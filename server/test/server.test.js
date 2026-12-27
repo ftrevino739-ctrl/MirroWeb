@@ -130,6 +130,11 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.equal(browserMessage.type, "ready");
     assert.equal(browserMessage.role, "viewer");
 
+    const controlStatus = once(browser, "message");
+    host.send(JSON.stringify({ type: "control-status", payload: { enabled: true } }));
+    const [controlRaw] = await withTimeout(controlStatus, "host control consent relay");
+    assert.deepEqual(JSON.parse(controlRaw.toString()), { type: "control-status", payload: { enabled: true } });
+
     const frame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     const browserFrame = new Promise((resolve) => {
       const onMessage = (data) => {
