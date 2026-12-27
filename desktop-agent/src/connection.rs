@@ -213,8 +213,8 @@ fn run_pairing(
     ws.set_fragment(None);
     let (mut socket, _) = connect(ws.as_str()).map_err(|e| format!("Could not open secure signaling connection: {e}"))?;
     let timeout_result = match socket.get_mut() {
-        MaybeTlsStream::Plain(stream) => stream.set_read_timeout(Some(Duration::from_millis(250))),
-        MaybeTlsStream::Rustls(stream) => stream.sock.set_read_timeout(Some(Duration::from_millis(250))),
+        MaybeTlsStream::Plain(stream) => stream.set_read_timeout(Some(Duration::from_millis(20))),
+        MaybeTlsStream::Rustls(stream) => stream.sock.set_read_timeout(Some(Duration::from_millis(20))),
         _ => Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "unsupported TLS stream")),
     };
     timeout_result.map_err(|e| format!("Could not configure signaling socket timeout: {e}"))?;
@@ -302,7 +302,7 @@ fn run_pairing(
                 Ok(frame) => {
                     socket.send(Message::Binary(frame.into()))
                         .map_err(|e| format!("Could not send screen frame: {e}"))?;
-                    next_frame = Instant::now() + Duration::from_millis(700);
+                    next_frame = Instant::now() + Duration::from_millis(120);
                 }
                 Err(error) => {
                     if last_capture_error.elapsed() >= Duration::from_secs(5) {
