@@ -10,7 +10,7 @@
   const remoteImage = document.getElementById("remoteImage");
   let currentFrameUrl = null;
 
-  const SIGNALING_SERVER = "https://mirroweb-signaling-ftrevino.onrender.com";
+  const SIGNALING_SERVER = "https://mirroweb.onrender.com";
   let socket = null;
   let sessionToken = null;
 
