@@ -29,6 +29,8 @@ const json = (req, res, status, body) => {
 const clean = () => {
   const now = Date.now();
   for (const [id, s] of sessions) if (s.expiresAt <= now) {
+    s.host?.close(4006, "session_expired");
+    s.viewer?.close(4006, "session_expired");
     codeIndex.delete(s.code);
     tokenIndex.delete(s.hostToken);
     if (s.viewerToken) tokenIndex.delete(s.viewerToken);
@@ -162,4 +164,4 @@ setInterval(clean, 30_000).unref();
 if (process.env.MIRROWEB_TEST_NO_LISTEN !== "1") {
   server.listen(PORT, "0.0.0.0", () => console.log(`MirroWeb signaling listening on :${PORT}`));
 }
-export { server, sessions, codeIndex };
+export { server, sessions, codeIndex, clean };
