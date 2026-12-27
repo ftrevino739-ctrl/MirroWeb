@@ -5,7 +5,7 @@ import WebSocket from "ws";
 
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
 process.env.ALLOWED_ORIGINS = "https://viewer.example";
-const { server, wss, sessions, codeIndex, clean } = await import("../server.mjs");
+const { server, wss, sessions, codeIndex, clean, stopMaintenance } = await import("../server.mjs");
 
 let baseUrl;
 let wsUrl;
@@ -28,6 +28,7 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
   wsUrl = `ws://127.0.0.1:${address.port}/ws`;
 
   t.after(async () => {
+    stopMaintenance();
     for (const client of wss.clients) client.terminate();
     await withTimeout(
       new Promise((resolve, reject) => wss.close(error => error ? reject(error) : resolve())),
