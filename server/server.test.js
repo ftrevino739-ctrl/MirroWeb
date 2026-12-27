@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import WebSocket from "ws";
 
 process.env.MIRROWEB_HOST_SECRET = "test-secret";
+process.env.ALLOWED_ORIGINS = "https://allowed.example";
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
 const { server } = await import("./server.mjs");
 
@@ -33,9 +34,16 @@ test("signaling server exposes health and protects host pairing endpoint", async
   const { passcode, hostToken } = await pair.json();
   assert.match(passcode, /^[A-HJ-NP-Z2-9]{8}$/);
 
+  const blockedOrigin = await fetch(`${base}/api/redeem`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://evil.example" },
+    body: JSON.stringify({ passcode })
+  });
+  assert.equal(blockedOrigin.status, 403);
+
   const redeemed = await fetch(`${base}/api/redeem`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", origin: "https://allowed.example" },
     body: JSON.stringify({ passcode })
   });
   assert.equal(redeemed.status, 200);
