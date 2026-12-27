@@ -106,6 +106,7 @@ impl PeerConnectionEventHandler for HostHandler {
                 }
             }
             channel_open.store(false, Ordering::Relaxed);
+            let _ = data_channel.close().await;
         }));
     }
 }
