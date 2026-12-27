@@ -59,7 +59,7 @@ const server = http.createServer(async (req, res) => {
   return json(res, 404, { error: "not_found" });
 });
 
-const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
+const wss = new WebSocketServer({ noServer: true, maxPayload: 3 * 1024 * 1024 });
 server.on("upgrade", (req, socket, head) => {
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGINS.size && !ALLOWED_ORIGINS.has(origin)) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); return socket.destroy(); }
@@ -69,7 +69,16 @@ server.on("upgrade", (req, socket, head) => {
 wss.on("connection", ws => {
   let session, role, authenticated = false;
   const timer = setTimeout(() => ws.close(4001, "authentication_timeout"), 5000);
-  ws.on("message", raw => {
+  ws.on("message", (raw, isBinary) => {
+    if (isBinary) {
+      if (!authenticated || role !== "host" || raw.length > 2 * 1024 * 1024) {
+        ws.close(4005, "invalid_media_frame");
+        return;
+      }
+      const viewer = session.viewer;
+      if (viewer?.readyState === 1) viewer.send(raw, { binary: true });
+      return;
+    }
     let msg; try { msg = JSON.parse(raw.toString()); } catch { ws.close(4002, "invalid_json"); return; }
     if (!authenticated) {
       if (msg.type !== "auth" || !["host", "viewer"].includes(msg.role) || typeof msg.token !== "string") { ws.close(4003, "authentication_required"); return; }
@@ -88,7 +97,11 @@ wss.on("connection", ws => {
   });
   ws.on("close", () => {
     clearTimeout(timer);
-    if (session && session[role] === ws) session[role] = null;
+    if (session && session[role] === ws) {
+      session[role] = null;
+      const peer = session[role === "host" ? "viewer" : "host"];
+      if (peer?.readyState === 1) peer.send(JSON.stringify({ type: "peer-closed" }));
+    }
   });
 });
 setInterval(clean, 30_000).unref();
