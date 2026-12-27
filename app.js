@@ -253,6 +253,8 @@
       socket.addEventListener("error", () => setStatus("Could not connect to signaling server. Check its deployment.", "error"));
       socket.addEventListener("close", (event) => {
         clearFrameWatchdog();
+        const closeMessage = nextCloseMessage;
+        nextCloseMessage = null;
         socket = null; sessionToken = null;
         if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
         showEmptyState();
@@ -260,7 +262,8 @@
         button.disabled = false; disconnectButton.disabled = true;
         remoteControlEnabled = false; hostAllowsRemoteControl = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false");
         frameState.textContent = "Waiting for host";
-        if (event.code === 4006) setStatus("The pairing session expired. Generate a new code on the host.", "error");
+        if (closeMessage) setStatus(closeMessage, "error");
+        else if (event.code === 4006) setStatus("The pairing session expired. Generate a new code on the host.", "error");
         else if (event.code !== 1000) setStatus("Connection closed. Redeem a new one-time code to reconnect.", "error");
         else setStatus("Disconnected");
       });
