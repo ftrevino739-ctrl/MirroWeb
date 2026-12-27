@@ -1,7 +1,7 @@
 use openh264::{
     encoder::{
         BitRate, Complexity, Encoder, EncoderConfig, FrameRate, IntraFramePeriod,
-        RateControlMode, UsageType, VuiConfig,
+        Level, Profile, RateControlMode, UsageType, VuiConfig,
     },
     formats::RgbSliceU8,
     OpenH264API,
@@ -23,6 +23,8 @@ impl ScreenVideoEncoder {
             .bitrate(BitRate::from_bps(1_500_000))
             .max_frame_rate(FrameRate::from_hz(10.0))
             .complexity(Complexity::Low)
+            .profile(Profile::Baseline)
+            .level(Level::Level_4_0)
             .num_threads(2)
             .skip_frames(true)
             .intra_frame_period(IntraFramePeriod::from_num_frames(30))
