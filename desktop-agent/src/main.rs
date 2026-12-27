@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod connection;
+mod webrtc_bridge;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
