@@ -77,6 +77,11 @@ test("signaling server exposes health and protects host pairing endpoint", async
   viewer.send(JSON.stringify({ type: "input", payload: { action: "test-input" } }));
   assert.deepEqual(await inputPromise, { type: "input", payload: { action: "test-input" } });
 
+  const viewerClosedForBinary = new Promise(resolve => viewer.once("close", resolve));
+  viewer.send(Buffer.from([0xff, 0xd8, 0xff]), { binary: true });
+  const [viewerCloseCode] = await viewerClosedForBinary;
+  assert.equal(viewerCloseCode, 4005);
+
   const hostClosed = new Promise(resolve => host.once("close", resolve));
   const viewerClosed = new Promise(resolve => viewer.once("close", resolve));
   host.close();
