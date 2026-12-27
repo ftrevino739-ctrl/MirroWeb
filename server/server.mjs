@@ -9,11 +9,6 @@ const SESSION_TTL_MS = 60 * 60 * 1000;
 const sessions = new Map();
 const codeIndex = new Map();
 const pairAttempts = new Map();
-const auth = (req, secret) => {
-  const supplied = req.headers.authorization?.replace(/^Bearer\s+/i, "") || "";
-  const a = Buffer.from(supplied), b = Buffer.from(secret || "");
-  return !!secret && a.length === b.length && timingSafeEqual(a, b);
-};
 const token = () => randomBytes(32).toString("base64url");
 const code = () => Array.from({length: 8}, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[randomInt(32)]).join("");
 const json = (res, status, body) => {
