@@ -1,5 +1,5 @@
 #define AppName "MirroWeb Host"
-#define AppVersion "0.5.0"
+#define AppVersion "0.6.0"
 #define AppPublisher "MirroWeb"
 #define AppExeName "mirroweb-host.exe"
 
