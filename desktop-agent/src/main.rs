@@ -424,7 +424,7 @@ mod tests {
     }
 
     #[test]
-    fn host_secret_is_never_serialized_to_config() {
+    fn host_config_does_not_persist_shared_secrets() {
         let config = HostConfig {
             device_name: "Test Mac".to_owned(),
             signaling_url: "wss://signal.example.com/ws".to_owned(),
