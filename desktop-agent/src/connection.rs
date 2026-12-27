@@ -13,6 +13,8 @@ use std::{
 };
 use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Message};
 use url::Url;
+use webrtc::peer_connection::RTCIceServer;
+use crate::webrtc_bridge::WebRtcBridge;
 use xcap::Monitor;
 
 #[derive(Debug)]
@@ -203,6 +205,18 @@ fn run_pairing(
     if stop.load(Ordering::Relaxed) {
         return Ok(());
     }
+    let mut ice_config_url = api.clone();
+    ice_config_url.set_path("/api/ice-config");
+    let ice_servers = client.get(ice_config_url)
+        .bearer_auth(&pair.host_token)
+        .send()
+        .ok()
+        .filter(|response| response.status().is_success())
+        .and_then(|response| response.json::<serde_json::Value>().ok())
+        .and_then(|value| serde_json::from_value::<Vec<RTCIceServer>>(value["iceServers"].clone()).ok())
+        .unwrap_or_else(|| vec![RTCIceServer::default().with_urls(vec!["stun:stun.l.google.com:19302".to_owned()])]);
+    let mut webrtc_bridge = WebRtcBridge::new(ice_servers).ok();
+
     events.send(PairEvent::Passcode(pair.passcode.clone())).map_err(|e| e.to_string())?;
 
     if stop.load(Ordering::Relaxed) {
@@ -220,7 +234,7 @@ fn run_pairing(
     };
     timeout_result.map_err(|e| format!("Could not configure signaling socket timeout: {e}"))?;
     socket.send(Message::Text(serde_json::json!({
-        "type": "auth", "role": "host", "token": pair.host_token
+        "type": "auth", "role": "host", "token": pair.host_token.clone()
     }).to_string().into())).map_err(|e| format!("Could not authenticate signaling socket: {e}"))?;
 
     let mut paired = false;
@@ -270,6 +284,12 @@ fn run_pairing(
     let mut last_input_event = Instant::now() - Duration::from_secs(1);
     let mut last_control_state: Option<bool> = None;
     loop {
+        if let Some(bridge) = webrtc_bridge.as_ref() {
+            while let Some(signal) = bridge.try_recv_signal() {
+                socket.send(Message::Text(signal.to_string().into()))
+                    .map_err(|e| format!("Could not send WebRTC signaling response: {e}"))?;
+            }
+        }
         if !control_enabled.load(Ordering::Relaxed) {
             input_backend = None;
             input_backend_attempted = false;
@@ -302,6 +322,15 @@ fn run_pairing(
                     viewer_ready = true;
                     events.send(PairEvent::StreamStatus("Browser connected. Starting screen stream…".into())).ok();
                     stream_active.store(true, Ordering::Relaxed);
+                } else if msg["type"] == "offer" {
+                    if let (Some(bridge), Some(payload)) = (webrtc_bridge.as_ref(), msg.get("payload")) {
+                        if let Err(error) = bridge.submit_offer(payload) {
+                            events.send(PairEvent::StreamStatus(format!("WebRTC negotiation could not start: {error}"))).ok();
+                        }
+                    }
+                } else if msg["type"] == "webrtc-error" {
+                    let detail = msg["payload"]["message"].as_str().unwrap_or("unknown negotiation error");
+                    events.send(PairEvent::StreamStatus(format!("WebRTC negotiation failed: {detail}"))).ok();
                 } else if msg["type"] == "peer-closed" {
                     viewer_ready = false;
                     stream_active.store(false, Ordering::Relaxed);
@@ -340,8 +369,10 @@ fn run_pairing(
         if paired && viewer_ready {
             match frame_rx.try_recv() {
                 Ok(Ok(frame)) => {
-                    socket.send(Message::Binary(frame.into()))
-                        .map_err(|e| format!("Could not send screen frame: {e}"))?;
+                    if !webrtc_bridge.as_ref().is_some_and(|bridge| bridge.try_send_frame(&frame)) {
+                        socket.send(Message::Binary(frame.into()))
+                            .map_err(|e| format!("Could not send screen frame: {e}"))?;
+                    }
                 }
                 Ok(Err(error)) => {
                     if last_capture_error.elapsed() >= Duration::from_secs(5) {
