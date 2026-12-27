@@ -19,3 +19,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .remote-view{min-height:180px;display:grid;place-items:center;padding:20px;border:1px solid #e6e6e2;border-radius:10px;background:#f2f2ef;color:#777;text-align:center;font-size:12px;line-height:1.5}
 .secondary{width:100%;margin-top:12px;background:#fff;color:#222;border-color:#d8d8d4}
 @media(max-width:420px){.panel{padding:22px}.code-row{flex-direction:column}.code-row button{width:100%}}
+
+.remote-view img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:6px}
+.remote-view img[hidden]{display:none}
+.remote-view span[hidden]{display:none}
