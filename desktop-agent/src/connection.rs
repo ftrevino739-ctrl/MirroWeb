@@ -231,20 +231,32 @@ fn run_pairing(
     let worker_active = stream_active.clone();
     let (frame_tx, frame_rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
+        let frame_interval = Duration::from_millis(120);
+        let mut next_capture = Instant::now();
         while !worker_stop.load(Ordering::Relaxed) {
-            if worker_active.load(Ordering::Relaxed) {
-                match capture_jpeg() {
-                    Ok(frame) => match frame_tx.try_send(Ok(frame)) {
-                        Ok(()) | Err(TrySendError::Full(_)) => {}
-                        Err(TrySendError::Disconnected(_)) => break,
-                    },
-                    Err(error) => match frame_tx.try_send(Err(error)) {
-                        Ok(()) | Err(TrySendError::Full(_)) => {}
-                        Err(TrySendError::Disconnected(_)) => break,
-                    },
-                }
+            if !worker_active.load(Ordering::Relaxed) {
+                next_capture = Instant::now();
+                thread::sleep(Duration::from_millis(25));
+                continue;
             }
-            thread::sleep(Duration::from_millis(120));
+            if Instant::now() < next_capture {
+                thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            match capture_jpeg() {
+                Ok(frame) => match frame_tx.try_send(Ok(frame)) {
+                    Ok(()) | Err(TrySendError::Full(_)) => {}
+                    Err(TrySendError::Disconnected(_)) => break,
+                },
+                Err(error) => match frame_tx.try_send(Err(error)) {
+                    Ok(()) | Err(TrySendError::Full(_)) => {}
+                    Err(TrySendError::Disconnected(_)) => break,
+                },
+            }
+            next_capture += frame_interval;
+            if next_capture < Instant::now() {
+                next_capture = Instant::now() + frame_interval;
+            }
         }
     });
     struct CaptureWorkerGuard(Arc<AtomicBool>);
