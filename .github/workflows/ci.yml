@@ -28,7 +28,7 @@ jobs:
       - run: test -s index.html && test -s styles.css && test -s app.js
       - name: Test signaling and pairing service
         working-directory: server
-        run: npm install --no-audit --no-fund && timeout 45s node --test --test-reporter=spec --test-timeout=15000
+        run: npm install --no-audit --no-fund && timeout 45s node --test --test-reporter=spec --test-timeout=15000 --test-force-exit
       - name: Verify hosted HTTPS and WSS pairing
         working-directory: server
         run: |
