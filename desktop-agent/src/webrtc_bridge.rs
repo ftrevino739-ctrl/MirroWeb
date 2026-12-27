@@ -213,6 +213,11 @@ impl WebRtcBridge {
         self.channel_open.load(Ordering::Relaxed)
     }
 
+    pub fn close_peer(&self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.channel_open.store(false, Ordering::Relaxed);
+    }
+
     pub fn try_send_frame(&self, frame: &[u8]) -> bool {
         if !self.is_open() || frame.len() > 4 * 1024 * 1024 {
             return false;
