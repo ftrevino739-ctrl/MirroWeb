@@ -216,7 +216,8 @@ impl WebRtcBridge {
         if !self.is_open() || frame.len() > 4 * 1024 * 1024 {
             return false;
         }
-        self.frame_sender.try_send(BytesMut::from(frame)).is_ok()
+        let _ = self.frame_sender.try_send(BytesMut::from(frame));
+        true
     }
 
     pub fn try_recv_signal(&self) -> Option<serde_json::Value> {
