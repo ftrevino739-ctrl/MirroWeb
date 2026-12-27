@@ -145,6 +145,7 @@ const isAllowedPeerMessage = (role, msg) => {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
   if (msg.type === "offer") return role === "viewer" && isValidDescription(msg.payload, "offer");
   if (msg.type === "answer") return role === "host" && isValidDescription(msg.payload, "answer");
+  if (msg.type === "webrtc-error") return role === "host" && msg.payload && typeof msg.payload.message === "string" && msg.payload.message.length <= 512;
   if (msg.type === "ice") return (role === "host" || role === "viewer") && isValidIceCandidate(msg.payload);
   if (msg.type === "input") return role === "viewer" && msg.payload && typeof msg.payload === "object" && !Array.isArray(msg.payload);
   if (msg.type === "control-status") return role === "host" && msg.payload && typeof msg.payload.enabled === "boolean";
