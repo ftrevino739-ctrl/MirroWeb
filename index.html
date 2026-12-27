@@ -12,21 +12,23 @@
 <body>
 <main class="redeem">
   <section class="panel" aria-labelledby="title">
-    <h1 id="title">MirroWeb</h1>
-    <p class="intro">Connect to your computer with MirroWeb Host.</p>
-    <form id="redeemForm" autocomplete="off">
-      <label for="passcode">One-time pairing code</label>
-      <div class="code-row">
-        <input id="passcode" name="passcode" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="8" minlength="8" placeholder="Enter code" autocomplete="one-time-code" required>
-        <button id="redeemButton" type="submit">Connect</button>
+    <header class="topbar">
+      <div class="brand"><h1 id="title">MirroWeb</h1><span class="version">REMOTE VIEW</span></div>
+      <div class="top-actions">
+        <p id="connectionStatus" class="status" role="status" aria-live="polite">Not connected</p>
+        <button id="fullscreenButton" class="icon-button" type="button" aria-label="Enter fullscreen" title="Fullscreen">⛶</button>
+        <button id="disconnectButton" class="secondary compact" type="button" disabled>Disconnect</button>
       </div>
-    </form>
-    <p id="connectionStatus" class="status" role="status" aria-live="polite">Not connected</p>
+    </header>
     <div id="remoteView" class="remote-view" aria-label="Remote screen">
-      <span>Waiting for a connected host…</span>
+      <div class="empty-state"><span class="display-icon">▣</span><strong>Waiting for your computer</strong><span>Enter the one-time code shown in MirroWeb Host to start screen sharing.</span></div>
       <img id="remoteImage" alt="Live screen from the connected computer" hidden>
     </div>
-    <button id="disconnectButton" class="secondary" type="button" disabled>Disconnect</button>
+    <form id="redeemForm" autocomplete="off" class="connect-bar">
+      <label for="passcode">PAIRING CODE</label>
+      <input id="passcode" name="passcode" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="8" minlength="8" placeholder="8-character code" autocomplete="one-time-code" required>
+      <button id="redeemButton" type="submit">Connect</button>
+    </form>
   </section>
 </main>
 </body>
