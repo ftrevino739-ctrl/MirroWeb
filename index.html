@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#090909">
+<meta name="color-scheme" content="dark">
 <title>MirroWeb</title>
 <link rel="stylesheet" href="styles.css">
 <script defer src="app.js"></script>
@@ -16,7 +17,7 @@
     <form id="redeemForm" autocomplete="off">
       <label for="passcode">One-time pairing code</label>
       <div class="code-row">
-        <input id="passcode" name="passcode" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="Enter code" required>
+        <input id="passcode" name="passcode" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="8" minlength="8" placeholder="Enter code" autocomplete="one-time-code" required>
         <button id="redeemButton" type="submit">Connect</button>
       </div>
     </form>
