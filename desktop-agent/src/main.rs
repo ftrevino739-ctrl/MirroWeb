@@ -40,10 +40,14 @@ fn config_path() -> Option<PathBuf> {
 }
 
 fn load_config() -> HostConfig {
-    config_path()
+    let mut config = config_path()
         .and_then(|path| fs::read_to_string(path).ok())
         .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if config.signaling_url.trim().is_empty() {
+        config.signaling_url = DEFAULT_SIGNALING_URL.to_owned();
+    }
+    config
 }
 
 fn save_config(config: &HostConfig) -> Result<(), String> {
