@@ -99,9 +99,12 @@ fn apply_remote_input(enigo: &mut Enigo, payload: &serde_json::Value) -> Result<
                 "ArrowDown" => Key::DownArrow, "ArrowLeft" => Key::LeftArrow,
                 "ArrowRight" => Key::RightArrow, "Home" => Key::Home, "End" => Key::End,
                 "PageUp" => Key::PageUp, "PageDown" => Key::PageDown, " " => Key::Space,
+                "Meta" => Key::Meta, "Control" => Key::Control, "Shift" => Key::Shift, "Alt" => Key::Alt,
+                value if value.chars().count() == 1 => Key::Unicode(value.chars().next().unwrap()),
                 _ => return Err("unsupported keyboard key".into()),
             };
-            enigo.key(key, Direction::Click).map_err(|e| e.to_string())
+            let pressed = payload["pressed"].as_bool().unwrap_or(true);
+            enigo.key(key, if pressed { Direction::Press } else { Direction::Release }).map_err(|e| e.to_string())
         }
         _ => Err("unsupported input action".into()),
     }
@@ -127,7 +130,9 @@ fn validate_input_payload(payload: &serde_json::Value) -> Result<(), String> {
         }
         "key" => {
             let key = payload.get("key").and_then(|v| v.as_str()).ok_or("missing key")?;
-            if ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," "].contains(&key) { Ok(()) } else { Err("unsupported key".into()) }
+            if ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Meta","Control","Shift","Alt"].contains(&key) || (key.chars().count() == 1 && !key.chars().any(char::is_control)) {
+                if payload.get("pressed").and_then(|v| v.as_bool()).is_some() { Ok(()) } else { Err("missing key pressed state".into()) }
+            } else { Err("unsupported key".into()) }
         }
         _ => Err("unsupported input action".into()),
     }
@@ -210,8 +215,13 @@ fn run_pairing(
     let mut next_frame = Instant::now();
     let mut last_capture_error = Instant::now() - Duration::from_secs(10);
     let mut input_backend: Option<Enigo> = None;
+    let mut input_backend_attempted = false;
     let mut last_input_event = Instant::now() - Duration::from_secs(1);
     loop {
+        if !control_enabled.load(Ordering::Relaxed) {
+            input_backend = None;
+            input_backend_attempted = false;
+        }
         if stop.load(Ordering::Relaxed) {
             let _ = socket.close(None);
             return Ok(());
@@ -235,7 +245,8 @@ fn run_pairing(
                 } else if msg["type"] == "input" && control_enabled.load(Ordering::Relaxed) {
                     if last_input_event.elapsed() >= Duration::from_millis(4) {
                         last_input_event = Instant::now();
-                        if input_backend.is_none() {
+                        if input_backend.is_none() && !input_backend_attempted {
+                            input_backend_attempted = true;
                             match Enigo::new(&Settings::default()) {
                                 Ok(backend) => input_backend = Some(backend),
                                 Err(error) => events.send(PairEvent::StreamStatus(format!("Remote control permission unavailable: {error}. On macOS, allow MirroWeb in System Settings → Privacy & Security → Accessibility."))).ok(),
