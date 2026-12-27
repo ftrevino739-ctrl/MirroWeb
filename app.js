@@ -159,6 +159,22 @@
     }
   });
 
+  const fullscreenButton = document.getElementById("fullscreenButton");
+  fullscreenButton.addEventListener("click", async () => {
+    try {
+      if (!document.fullscreenElement) await remoteView.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch {
+      setStatus("Fullscreen is unavailable in this browser.", "error");
+    }
+  });
+  document.addEventListener("fullscreenchange", () => {
+    const active = document.fullscreenElement === remoteView;
+    fullscreenButton.setAttribute("aria-label", active ? "Exit fullscreen" : "Enter fullscreen");
+    fullscreenButton.title = active ? "Exit fullscreen" : "Fullscreen";
+    fullscreenButton.textContent = active ? "×" : "⛶";
+  });
+
   disconnectButton.addEventListener("click", () => closeSession());
   window.addEventListener("beforeunload", () => {
     sessionToken = null;
