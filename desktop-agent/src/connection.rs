@@ -23,11 +23,10 @@ struct PairResponse {
 
 pub fn pair_and_wait(
     wss_url: &str,
-    host_secret: &str,
     events: Sender<PairEvent>,
     repaint: eframe::egui::Context,
 ) {
-    let result = run_pairing(wss_url, host_secret, &events);
+    let result = run_pairing(wss_url, &events);
     if let Err(error) = result {
         let _ = events.send(PairEvent::Failed(error));
     }
@@ -55,7 +54,7 @@ fn capture_jpeg() -> Result<Vec<u8>, String> {
     Ok(output.into_inner())
 }
 
-fn run_pairing(wss_url: &str, host_secret: &str, events: &Sender<PairEvent>) -> Result<(), String> {
+fn run_pairing(wss_url: &str, events: &Sender<PairEvent>) -> Result<(), String> {
     let mut api = Url::parse(wss_url).map_err(|e| format!("Invalid signaling URL: {e}"))?;
     api.set_scheme("https").map_err(|_| "Could not convert WSS address to HTTPS.".to_owned())?;
     api.set_path("/api/pair");
@@ -66,11 +65,10 @@ fn run_pairing(wss_url: &str, host_secret: &str, events: &Sender<PairEvent>) -> 
         .timeout(Duration::from_secs(15))
         .build().map_err(|e| format!("Could not create HTTPS client: {e}"))?;
     let response = client.post(api)
-        .bearer_auth(host_secret)
         .json(&serde_json::json!({}))
         .send().map_err(|e| format!("Pairing request failed: {e}"))?;
     if !response.status().is_success() {
-        return Err(format!("Pairing server rejected the request (HTTP {}). Check the host secret.", response.status()));
+        return Err(format!("Pairing server rejected the request (HTTP {}).", response.status()));
     }
     let pair: PairResponse = response.json().map_err(|e| format!("Invalid pairing response: {e}"))?;
     events.send(PairEvent::Passcode(pair.passcode.clone())).map_err(|e| e.to_string())?;
