@@ -1,7 +1,7 @@
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, ImageBuffer, Rgba};
 use serde::Deserialize;
 use std::{io::Cursor, net::TcpStream, sync::mpsc::Sender, thread, time::{Duration, Instant}};
-use tungstenite::{connect, error::Error as WsError, Message};
+use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Message};
 use url::Url;
 use xcap::Monitor;
 
@@ -80,8 +80,12 @@ fn run_pairing(wss_url: &str, host_secret: &str, events: &Sender<PairEvent>) -> 
     ws.set_query(None);
     ws.set_fragment(None);
     let (mut socket, _) = connect(ws.as_str()).map_err(|e| format!("Could not open secure signaling connection: {e}"))?;
-    socket.get_mut().get_mut().set_read_timeout(Some(Duration::from_millis(250)))
-        .map_err(|e| format!("Could not configure signaling socket timeout: {e}"))?;
+    let timeout_result = match socket.get_mut() {
+        MaybeTlsStream::Plain(stream) => stream.set_read_timeout(Some(Duration::from_millis(250))),
+        MaybeTlsStream::Rustls(stream) => stream.sock.set_read_timeout(Some(Duration::from_millis(250))),
+        _ => Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "unsupported TLS stream")),
+    };
+    timeout_result.map_err(|e| format!("Could not configure signaling socket timeout: {e}"))?;
     socket.send(Message::Text(serde_json::json!({
         "type": "auth", "role": "host", "token": pair.host_token
     }).to_string().into())).map_err(|e| format!("Could not authenticate signaling socket: {e}"))?;
