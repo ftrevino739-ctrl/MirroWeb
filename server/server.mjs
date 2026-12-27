@@ -9,6 +9,8 @@ const SESSION_TTL_MS = 60 * 60 * 1000;
 const sessions = new Map();
 const codeIndex = new Map();
 const pairAttempts = new Map();
+const redeemAttempts = new Map();
+const tokenIndex = new Map();
 const token = () => randomBytes(32).toString("base64url");
 const code = () => Array.from({length: 8}, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[randomInt(32)]).join("");
 const json = (res, status, body) => {
@@ -18,13 +20,18 @@ const json = (res, status, body) => {
 const clean = () => {
   const now = Date.now();
   for (const [id, s] of sessions) if (s.expiresAt <= now) {
-    codeIndex.delete(s.code); sessions.delete(id);
+    codeIndex.delete(s.code);
+    tokenIndex.delete(s.hostToken);
+    if (s.viewerToken) tokenIndex.delete(s.viewerToken);
+    sessions.delete(id);
   }
   const cutoff = now - 10 * 60 * 1000;
-  for (const [ip, attempts] of pairAttempts) {
-    const recent = attempts.filter(timestamp => timestamp > cutoff);
-    if (recent.length) pairAttempts.set(ip, recent);
-    else pairAttempts.delete(ip);
+  for (const attemptsByIp of [pairAttempts, redeemAttempts]) {
+    for (const [ip, attempts] of attemptsByIp) {
+      const recent = attempts.filter(timestamp => timestamp > cutoff);
+      if (recent.length) attemptsByIp.set(ip, recent);
+      else attemptsByIp.delete(ip);
+    }
   }
 };
 const server = http.createServer(async (req, res) => {
@@ -55,17 +62,29 @@ const server = http.createServer(async (req, res) => {
     const id = token();
     const hostToken = token();
     const session = { id, code: passcode, hostToken, viewerToken: null, host: null, viewer: null, expiresAt: Date.now() + PAIR_TTL_MS };
-    sessions.set(id, session); codeIndex.set(passcode, id);
+    sessions.set(id, session);
+    codeIndex.set(passcode, id);
+    tokenIndex.set(hostToken, id);
     return json(res, 201, { passcode, hostToken, expiresInSeconds: PAIR_TTL_MS / 1000 });
   }
   if (req.url === "/api/redeem") {
     clean();
+    const forwarded = String(req.headers["x-forwarded-for"] || "").split(",").map(x => x.trim()).filter(Boolean);
+    const clientIp = forwarded.at(-1) || req.socket.remoteAddress || "unknown";
+    const windowStart = Date.now() - 10 * 60 * 1000;
+    const recent = (redeemAttempts.get(clientIp) || []).filter(timestamp => timestamp > windowStart);
+    if (recent.length >= 30) return json(res, 429, { error: "redeem_rate_limited" });
+    recent.push(Date.now());
+    redeemAttempts.set(clientIp, recent);
+
     const passcode = String(data.passcode || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (passcode.length !== 8) return json(res, 404, { error: "invalid_or_expired_passcode" });
     const id = codeIndex.get(passcode), session = id && sessions.get(id);
     if (!session || session.expiresAt <= Date.now() || session.viewerToken) return json(res, 404, { error: "invalid_or_expired_passcode" });
     session.viewerToken = token();
     session.expiresAt = Date.now() + SESSION_TTL_MS;
     codeIndex.delete(passcode);
+    tokenIndex.set(session.viewerToken, id);
     return json(res, 200, { sessionId: session.id, viewerToken: session.viewerToken, expiresInSeconds: SESSION_TTL_MS / 1000 });
   }
   return json(res, 404, { error: "not_found" });
@@ -94,8 +113,10 @@ wss.on("connection", ws => {
     let msg; try { msg = JSON.parse(raw.toString()); } catch { ws.close(4002, "invalid_json"); return; }
     if (!authenticated) {
       if (msg.type !== "auth" || !["host", "viewer"].includes(msg.role) || typeof msg.token !== "string") { ws.close(4003, "authentication_required"); return; }
-      session = [...sessions.values()].find(s => msg.role === "host" ? s.hostToken === msg.token : s.viewerToken === msg.token);
-      if (!session || session.expiresAt <= Date.now() || session[msg.role]) { ws.close(4004, "invalid_session"); return; }
+      const sessionId = tokenIndex.get(msg.token);
+      session = sessionId && sessions.get(sessionId);
+      const expectedToken = session && (msg.role === "host" ? session.hostToken : session.viewerToken);
+      if (!session || expectedToken !== msg.token || session.expiresAt <= Date.now() || session[msg.role]) { ws.close(4004, "invalid_session"); return; }
       role = msg.role; session[role] = ws; authenticated = true; clearTimeout(timer);
       ws.send(JSON.stringify({ type: "ready", role, sessionId: session.id }));
       const peer = session[role === "host" ? "viewer" : "host"];
