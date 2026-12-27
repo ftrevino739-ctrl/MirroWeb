@@ -12,21 +12,19 @@ use std::{
 };
 
 const APP_NAME: &str = "MirroWeb Host";
+const DEFAULT_SIGNALING_URL: &str = "wss://mirroweb-signaling-ftrevino.onrender.com";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct HostConfig {
     device_name: String,
     signaling_url: String,
-    #[serde(skip)]
-    host_secret: String,
 }
 
 impl Default for HostConfig {
     fn default() -> Self {
         Self {
             device_name: default_device_name(),
-            signaling_url: String::new(),
-            host_secret: String::new(),
+            signaling_url: DEFAULT_SIGNALING_URL.to_owned(),
         }
     }
 }
@@ -168,8 +166,8 @@ impl MirroWebHost {
             self.status = error;
             return;
         }
-        if self.config.signaling_url.trim().is_empty() || self.config.host_secret.trim().is_empty() {
-            self.status = "Set the WSS server and host secret before pairing.".to_owned();
+        if self.config.signaling_url.trim().is_empty() {
+            self.status = "The built-in signaling endpoint is unavailable.".to_owned();
             return;
         }
         let (tx, rx) = mpsc::channel();
@@ -178,9 +176,8 @@ impl MirroWebHost {
         self.passcode.clear();
         self.status = "Requesting a one-time passcode…".to_owned();
         let url = self.config.signaling_url.clone();
-        let secret = self.config.host_secret.clone();
         let repaint = ctx.clone();
-        thread::spawn(move || connection::pair_and_wait(&url, &secret, tx, repaint));
+        thread::spawn(move || connection::pair_and_wait(&url, tx, repaint));
     }
 
     fn collect_connection(&mut self, ctx: &egui::Context) {
@@ -301,26 +298,8 @@ impl eframe::App for MirroWebHost {
                 }
 
                 ui.add_space(16.0);
-                ui.label("Host secret");
-                ui.add_space(5.0);
-                ui.add(egui::TextEdit::singleline(&mut self.config.host_secret).password(true).desired_width(f32::INFINITY).hint_text("MIRROWEB_HOST_SECRET"));
-                ui.small("The host secret is kept only in memory and is never written to config.json.");
-                ui.add_space(16.0);
                 ui.label("Signaling server");
-                ui.add_space(5.0);
-                let server_changed = ui
-                    .add(
-                        egui::TextEdit::singleline(&mut self.config.signaling_url)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("wss://your-signaling-service.example"),
-                    )
-                    .changed();
-                if server_changed {
-                    self.saved = false;
-                    self.status.clear();
-                }
-                ui.add_space(5.0);
-                ui.small("Use a secure WebSocket address. Leave empty until a server is deployed.");
+                ui.small("MirroWeb connects to its secure hosted service automatically. No server URL or secret is required.");
 
                 ui.add_space(18.0);
                 ui.horizontal(|ui| {
@@ -435,8 +414,7 @@ mod tests {
     fn rejects_blank_computer_name_before_writing() {
         let config = HostConfig {
             device_name: "   ".to_owned(),
-            signaling_url: String::new(),
-            host_secret: String::new(),
+            signaling_url: DEFAULT_SIGNALING_URL.to_owned(),
         };
         assert!(save_config(&config).is_err());
     }
@@ -446,10 +424,8 @@ mod tests {
         let config = HostConfig {
             device_name: "Test Mac".to_owned(),
             signaling_url: "wss://signal.example.com/ws".to_owned(),
-            host_secret: "do-not-persist-this".to_owned(),
         };
         let encoded = serde_json::to_string(&config).unwrap();
-        assert!(!encoded.contains("do-not-persist-this"));
         assert!(!encoded.contains("host_secret"));
     }
 
