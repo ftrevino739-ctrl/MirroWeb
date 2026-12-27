@@ -1,23 +1,22 @@
 # MirroWeb signaling service
 
-Node 22+ WebSocket signaling and single-use pairing service.
+Node.js 22+ HTTPS/WebSocket service for automatic MirroWeb host pairing and browser frame relay.
 
-## Environment
-- `PORT`: HTTP port (default 8787).
-- `MIRROWEB_HOST_SECRET`: required high-entropy secret used by the desktop host to request a pairing code. Never commit it.
-- `ALLOWED_ORIGINS`: comma-separated exact browser origins allowed to open WebSocket connections (for example the MirroWeb Pages origin).
+## Deployment
 
-## Run
-```sh
-cd server
-npm install
-MIRROWEB_HOST_SECRET="$(openssl rand -hex 32)" ALLOWED_ORIGINS="https://ftrevino739-ctrl.github.io" npm start
-```
+The repository includes a Render Blueprint at `/render.yaml`. It provisions a persistent Starter web service with TLS, health checks and automatic deployment from `main`. The public service URL is configured in the desktop host and web client; end users do not enter server addresses or shared secrets.
+
+The service allows host-created pairing sessions without a pre-shared secret. Each session receives a random host token, an eight-character one-time code (five-minute lifetime), and a separate viewer token after redemption. Pair creation is rate-limited per observed client address, and the server caps active sessions.
 
 ## API
-- `GET /health`
-- `POST /api/pair` with `Authorization: Bearer <MIRROWEB_HOST_SECRET>`; creates an eight-character, five-minute, single-use passcode and host token.
-- `POST /api/redeem` with JSON `{"passcode":"..." }`; consumes the passcode once and returns a viewer token.
-- `GET /ws`; send an initial JSON auth message with role and token, then exchange bounded signaling messages.
 
-The service provides authenticated pairing and message relay only. It is not a screen-streaming implementation: the desktop host and browser still need WebRTC capture, encoding, decoding, and an explicitly authorized input channel. Deploy behind a TLS-terminating platform and set the real origin allowlist before use.
+- `GET /health`
+- `POST /api/pair`: creates a one-time pairing code and host token.
+- `POST /api/redeem` with JSON `{"passcode":"..."}`: consumes the code once and returns a viewer token.
+- `GET /ws`: authenticates host/viewer sockets using their session tokens. Authenticated host binary JPEG frames are relayed to the viewer.
+
+Set `ALLOWED_ORIGINS` to the exact GitHub Pages origin. The host uses HTTPS/WSS; never downgrade the public service to plain HTTP/WS.
+
+## Security
+
+The service does not embed a global secret in distributed desktop binaries. Possession of a one-time code is required to join a host session; codes expire and cannot be redeemed twice. Session tokens are random, role-specific and kept in memory by the host/browser. This is an initial relay service, not a substitute for a full account/device identity system or independent security review.
