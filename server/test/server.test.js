@@ -115,7 +115,7 @@ test("MirroWeb signaling integration", async (t) => {
 
     const hostReady = once(host, "message");
     host.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
-    const hostMessage = JSON.parse((await withTimeout(hostReady, "host authentication")[0].toString());
+    const hostMessage = JSON.parse((await withTimeout(hostReady, "host authentication"))[0].toString());
     assert.equal(hostMessage.type, "ready");
     assert.equal(hostMessage.role, "host");
 
