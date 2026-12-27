@@ -47,12 +47,16 @@ impl PeerConnectionEventHandler for HostHandler {
         if label != "mirroweb-frames" {
             return;
         }
-        let Some(mut frames) = self.frame_receiver.lock().ok().and_then(|mut slot| slot.take()) else {
-            return;
-        };
+        let receiver_slot = self.frame_receiver.clone();
         let runtime = self.runtime.clone();
         let channel_open = self.channel_open.clone();
         runtime.spawn(Box::pin(async move {
+            let mut frames = loop {
+                if let Some(receiver) = receiver_slot.lock().ok().and_then(|mut slot| slot.take()) {
+                    break receiver;
+                }
+                runtime.sleep(Duration::from_millis(10)).await;
+            };
             let mut opened = false;
             let mut frame_id = 0u32;
             loop {
@@ -107,6 +111,9 @@ impl PeerConnectionEventHandler for HostHandler {
             }
             channel_open.store(false, Ordering::Relaxed);
             let _ = data_channel.close().await;
+            if let Ok(mut slot) = receiver_slot.lock() {
+                *slot = Some(frames);
+            }
         }));
     }
 }
@@ -215,7 +222,7 @@ impl WebRtcBridge {
     }
 
     pub fn close_peer(&self) {
-        self.stop.store(true, Ordering::Relaxed);
+        // Keep the signaling worker alive so a later browser session can negotiate again.
         self.channel_open.store(false, Ordering::Relaxed);
     }
 
