@@ -31,6 +31,7 @@
   let remoteControlEnabled = false;
   let hostAllowsRemoteControl = false;
   let lastPointerSentAt = 0;
+  let nextCloseMessage = null;
 
   const setStatus = (message, state = "idle") => {
     status.textContent = message;
@@ -238,12 +239,13 @@
           remoteControlEnabled = false;
           hostAllowsRemoteControl = false;
           remoteControlButton.disabled = true;
-          remoteControlButton.textContent = "Host disconnected";
+          remoteControlButton.textContent = "Control off";
           remoteControlButton.setAttribute("aria-pressed", "false");
-          setStatus("The other device disconnected.", "error");
           showEmptyState();
           frameState.textContent = "Host disconnected";
           if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
+          nextCloseMessage = "Host disconnected. Enter a new code to reconnect.";
+          if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, "host_disconnected");
         } else if (["offer", "answer", "ice", "signal", "video"].includes(data.type)) {
           setStatus("Signaling received. This build currently streams JPEG screen frames.", "connected");
         }
