@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - run: node --check app.js
       - run: node --check server/server.mjs
       - run: node --check server/test/server.test.js
