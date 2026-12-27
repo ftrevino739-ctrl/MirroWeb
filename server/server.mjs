@@ -62,6 +62,24 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
   if (req.method === "GET" && req.url === "/health") return json(req, res, 200, { ok: true, service: "mirroweb-signaling" });
+  if (req.method === "GET" && req.url === "/api/ice-config") {
+    const authorization = String(req.headers.authorization || "");
+    const suppliedToken = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    const sessionId = suppliedToken && tokenIndex.get(suppliedToken);
+    const session = sessionId && sessions.get(sessionId);
+    if (!session || session.expiresAt <= Date.now() ||
+        (suppliedToken !== session.hostToken && suppliedToken !== session.viewerToken)) {
+      return json(req, res, 401, { error: "authentication_required" });
+    }
+    const iceServers = [{ urls: ["stun:stun.l.google.com:19302"] }];
+    const turnUrls = String(process.env.MIRROWEB_TURN_URLS || "").split(",").map(value => value.trim()).filter(value => /^(turn|turns):/i.test(value));
+    const turnUsername = String(process.env.MIRROWEB_TURN_USERNAME || "");
+    const turnCredential = String(process.env.MIRROWEB_TURN_CREDENTIAL || "");
+    if (turnUrls.length && turnUsername && turnCredential) {
+      iceServers.push({ urls: turnUrls, username: turnUsername, credential: turnCredential });
+    }
+    return json(req, res, 200, { iceServers });
+  }
   if (req.method !== "POST") return json(req, res, 404, { error: "not_found" });
   let body = "";
   for await (const chunk of req) { body += chunk; if (body.length > 4096) return json(req, res, 413, { error: "payload_too_large" }); }
