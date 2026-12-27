@@ -332,6 +332,9 @@ fn run_pairing(
                     let detail = msg["payload"]["message"].as_str().unwrap_or("unknown negotiation error");
                     events.send(PairEvent::StreamStatus(format!("WebRTC negotiation failed: {detail}"))).ok();
                 } else if msg["type"] == "peer-closed" {
+                    if let Some(bridge) = webrtc_bridge.as_ref() {
+                        bridge.close_peer();
+                    }
                     viewer_ready = false;
                     stream_active.store(false, Ordering::Relaxed);
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
