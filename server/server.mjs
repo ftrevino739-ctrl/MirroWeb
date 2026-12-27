@@ -110,6 +110,17 @@ const server = http.createServer(async (req, res) => {
 });
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 3 * 1024 * 1024 });
+const heartbeat = setInterval(() => {
+  for (const client of wss.clients) {
+    if (client.isAlive === false) {
+      client.terminate();
+      continue;
+    }
+    client.isAlive = false;
+    client.ping();
+  }
+}, 25_000);
+heartbeat.unref();
 server.on("upgrade", (req, socket, head) => {
   const origin = req.headers.origin;
   if (origin && ALLOWED_ORIGINS.size && !ALLOWED_ORIGINS.has(origin)) { socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"); return socket.destroy(); }
@@ -117,6 +128,8 @@ server.on("upgrade", (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, ws => wss.emit("connection", ws, req));
 });
 wss.on("connection", ws => {
+  ws.isAlive = true;
+  ws.on("pong", () => { ws.isAlive = true; });
   let session, role, authenticated = false;
   const timer = setTimeout(() => ws.close(4001, "authentication_timeout"), 5000);
   ws.on("message", (raw, isBinary) => {
