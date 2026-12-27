@@ -137,6 +137,8 @@ struct MirroWebHost {
     pairing_pending: bool,
     connected: bool,
     passcode: String,
+    remote_control_enabled: bool,
+    control_signal: Arc<AtomicBool>,
 }
 
 impl Default for MirroWebHost {
@@ -154,6 +156,8 @@ impl Default for MirroWebHost {
             pairing_pending: false,
             connected: false,
             passcode: String::new(),
+            remote_control_enabled: false,
+            control_signal: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -189,7 +193,8 @@ impl MirroWebHost {
         self.status = "Requesting a one-time passcode…".to_owned();
         let url = self.config.signaling_url.clone();
         let repaint = ctx.clone();
-        thread::spawn(move || connection::pair_and_wait(&url, tx, repaint, stop));
+        let control_signal = self.control_signal.clone();
+        thread::spawn(move || connection::pair_and_wait(&url, tx, repaint, stop, control_signal));
     }
 
     fn collect_connection(&mut self, ctx: &egui::Context) {
@@ -322,6 +327,14 @@ impl eframe::App for MirroWebHost {
 
                 ui.add_space(18.0);
                 ui.horizontal(|ui| {
+                    let control_changed = ui.checkbox(&mut self.remote_control_enabled, "Allow remote mouse and keyboard").changed();
+                    if control_changed {
+                        self.control_signal.store(self.remote_control_enabled, Ordering::Relaxed);
+                    }
+                });
+                ui.small("Remote control stays off until you explicitly enable it here. macOS may ask for Accessibility permission.");
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
                     if ui.add_enabled(!self.pairing_pending, egui::Button::new("Generate pairing code")).clicked() {
                         self.start_pairing(ctx);
                     }
@@ -384,7 +397,7 @@ impl eframe::App for MirroWebHost {
                 ui.separator();
                 ui.add_space(12.0);
                 ui.label("Screen streaming");
-                ui.small("When a browser pairs, the host sends compressed screen frames. Remote keyboard and mouse control are not enabled.");
+                ui.small(if self.remote_control_enabled { "Remote input is enabled for the paired viewer. Turn this off at any time to revoke control." } else { "Remote input is disabled. Enable the consent switch above to allow mouse and keyboard events." });
             });
     }
 }
