@@ -35,11 +35,14 @@ pub fn pair_and_wait(
     repaint: eframe::egui::Context,
     stop: Arc<AtomicBool>,
 ) {
-    let result = run_pairing(wss_url, &events, &stop);
-    if let Err(error) = result {
-        let _ = events.send(PairEvent::Failed(error));
+    match run_pairing(wss_url, &events, &stop) {
+        Ok(()) => {
+            let _ = events.send(PairEvent::Closed);
+        }
+        Err(error) => {
+            let _ = events.send(PairEvent::Failed(error));
+        }
     }
-    let _ = events.send(PairEvent::Closed);
     repaint.request_repaint();
 }
 
