@@ -192,7 +192,8 @@ impl MirroWebHost {
         if let Some(event) = event {
             match event {
                 connection::PairEvent::Passcode(code) => { self.passcode = code; self.status = "Waiting for browser to redeem the code…".into(); }
-                connection::PairEvent::Connected => { self.connected = true; self.status = "Browser paired. Signaling channel is ready; desktop streaming is not enabled yet.".into(); }
+                connection::PairEvent::Connected => { self.connected = true; self.status = "Browser paired. Waiting for viewer…".into(); }
+                connection::PairEvent::StreamStatus(message) => { self.status = message; }
                 connection::PairEvent::Failed(error) => { self.connected = false; self.status = error; self.pairing_pending = false; self.connection_receiver = None; }
                 connection::PairEvent::Closed => { self.connected = false; self.status = "Signaling connection closed.".into(); self.pairing_pending = false; self.connection_receiver = None; }
             }
@@ -378,8 +379,8 @@ impl eframe::App for MirroWebHost {
                 ui.add_space(20.0);
                 ui.separator();
                 ui.add_space(12.0);
-                ui.label("Pairing and signaling are available.");
-                ui.small("Live screen streaming and remote keyboard or mouse control are not enabled yet. No desktop content or input is sent to the browser.");
+                ui.label("Screen streaming");
+                ui.small("When a browser pairs, the host sends compressed screen frames. Remote keyboard and mouse control are not enabled.");
             });
     }
 }
