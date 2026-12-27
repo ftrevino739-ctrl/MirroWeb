@@ -46,7 +46,7 @@ fn config_path() -> Option<PathBuf> {
 fn load_config() -> HostConfig {
     let mut config = config_path()
         .and_then(|path| fs::read_to_string(path).ok())
-        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .and_then(|raw| serde_json::from_str::<HostConfig>(&raw).ok())
         .unwrap_or_default();
     if config.signaling_url.trim().is_empty() {
         config.signaling_url = DEFAULT_SIGNALING_URL.to_owned();
@@ -422,7 +422,7 @@ fn main() -> eframe::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{save_config, validate_signaling_url, HostConfig};
+    use super::{save_config, validate_signaling_url, HostConfig, DEFAULT_SIGNALING_URL};
 
     #[test]
     fn accepts_empty_server_until_configured() {
