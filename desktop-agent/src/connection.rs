@@ -217,6 +217,7 @@ fn run_pairing(
     let mut input_backend: Option<Enigo> = None;
     let mut input_backend_attempted = false;
     let mut last_input_event = Instant::now() - Duration::from_secs(1);
+    let mut last_control_state: Option<bool> = None;
     loop {
         if !control_enabled.load(Ordering::Relaxed) {
             input_backend = None;
@@ -225,6 +226,18 @@ fn run_pairing(
         if stop.load(Ordering::Relaxed) {
             let _ = socket.close(None);
             return Ok(());
+        }
+
+        if viewer_ready {
+            let enabled = control_enabled.load(Ordering::Relaxed);
+            if last_control_state != Some(enabled) {
+                let status = serde_json::json!({ "type": "control-status", "payload": { "enabled": enabled } });
+                socket.send(Message::Text(status.to_string().into()))
+                    .map_err(|e| format!("Could not update viewer control status: {e}"))?;
+                last_control_state = Some(enabled);
+            }
+        } else {
+            last_control_state = None;
         }
 
         match socket.read() {
