@@ -197,7 +197,8 @@ impl MirroWebHost {
                 connection::PairEvent::Failed(error) => { self.connected = false; self.status = error; self.pairing_pending = false; self.connection_receiver = None; }
                 connection::PairEvent::Closed => { self.connected = false; self.status = "Signaling connection closed.".into(); self.pairing_pending = false; self.connection_receiver = None; }
             }
-        } else if self.pairing_pending {
+        }
+        if self.pairing_pending {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
     }
