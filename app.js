@@ -5,6 +5,7 @@
   const button = document.getElementById("redeemButton");
   const disconnectButton = document.getElementById("disconnectButton");
   const fullscreenButton = document.getElementById("fullscreenButton");
+  const remoteControlButton = document.getElementById("remoteControlButton");
   const status = document.getElementById("connectionStatus");
   const remoteView = document.getElementById("remoteView");
   const remoteImage = document.getElementById("remoteImage");
@@ -17,6 +18,8 @@
   const SIGNALING_SERVER = "https://mirroweb.onrender.com";
   let socket = null;
   let sessionToken = null;
+  let remoteControlEnabled = false;
+  let lastPointerSentAt = 0;
 
   const setStatus = (message, state = "idle") => {
     status.textContent = message;
@@ -47,6 +50,23 @@
       frameState.textContent = "No video frames";
     }, 12000);
   };
+  const sendInput = (payload) => {
+    if (!remoteControlEnabled || !socket || socket.readyState !== WebSocket.OPEN) return;
+    socket.send(JSON.stringify({ type: "input", payload }));
+  };
+  const imagePoint = (clientX, clientY) => {
+    if (!remoteImage.naturalWidth || !remoteImage.naturalHeight) return null;
+    const rect = remoteImage.getBoundingClientRect();
+    const imageRatio = remoteImage.naturalWidth / remoteImage.naturalHeight;
+    const boxRatio = rect.width / rect.height;
+    let drawnWidth = rect.width, drawnHeight = rect.height, offsetX = 0, offsetY = 0;
+    if (imageRatio > boxRatio) { drawnHeight = rect.width / imageRatio; offsetY = (rect.height - drawnHeight) / 2; }
+    else { drawnWidth = rect.height * imageRatio; offsetX = (rect.width - drawnWidth) / 2; }
+    const x = (clientX - rect.left - offsetX) / drawnWidth;
+    const y = (clientY - rect.top - offsetY) / drawnHeight;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+    return { x, y };
+  };
   const closeSession = (message = "Disconnected") => {
     clearFrameWatchdog();
     sessionToken = null;
@@ -55,11 +75,59 @@
     if (socket) { const current = socket; socket = null; current.close(1000, "viewer_disconnected"); }
     button.disabled = false;
     disconnectButton.disabled = true;
+    remoteControlEnabled = false;
+    remoteControlButton.disabled = true;
+    remoteControlButton.setAttribute("aria-pressed", "false");
+    remoteControlButton.textContent = "Control off";
     frameState.textContent = "Waiting for host";
     setStatus(message);
   };
   passcodeInput.addEventListener("input", () => {
     passcodeInput.value = passcodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
+  });
+  remoteControlButton.addEventListener("click", () => {
+    remoteControlEnabled = !remoteControlEnabled;
+    remoteControlButton.setAttribute("aria-pressed", String(remoteControlEnabled));
+    remoteControlButton.textContent = remoteControlEnabled ? "Control on" : "Control off";
+    if (remoteControlEnabled) remoteView.focus();
+  });
+  remoteView.addEventListener("pointermove", (event) => {
+    if (!remoteControlEnabled) return;
+    const now = performance.now();
+    if (now - lastPointerSentAt < 24) return;
+    const point = imagePoint(event.clientX, event.clientY);
+    if (!point) return;
+    lastPointerSentAt = now;
+    sendInput({ action: "move", ...point });
+  });
+  remoteView.addEventListener("pointerdown", (event) => {
+    if (!remoteControlEnabled || event.button > 2) return;
+    const point = imagePoint(event.clientX, event.clientY);
+    if (!point) return;
+    remoteView.focus();
+    remoteView.setPointerCapture?.(event.pointerId);
+    sendInput({ action: "move", ...point });
+    sendInput({ action: "button", button: event.button === 2 ? "right" : event.button === 1 ? "middle" : "left", pressed: true });
+    event.preventDefault();
+  });
+  remoteView.addEventListener("pointerup", (event) => {
+    if (!remoteControlEnabled || event.button > 2) return;
+    sendInput({ action: "button", button: event.button === 2 ? "right" : event.button === 1 ? "middle" : "left", pressed: false });
+    event.preventDefault();
+  });
+  remoteView.addEventListener("contextmenu", (event) => { if (remoteControlEnabled) event.preventDefault(); });
+  remoteView.addEventListener("wheel", (event) => {
+    if (!remoteControlEnabled) return;
+    const deltaY = Math.max(-8, Math.min(8, Math.round(event.deltaY / 80)));
+    if (deltaY) sendInput({ action: "scroll", deltaY });
+    event.preventDefault();
+  }, { passive: false });
+  remoteView.addEventListener("keydown", (event) => {
+    if (!remoteControlEnabled) return;
+    if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) sendInput({ action: "text", value: event.key });
+    else if (["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," "].includes(event.key)) sendInput({ action: "key", key: event.key });
+    else return;
+    event.preventDefault();
   });
   fullscreenButton.addEventListener("click", async () => {
     try {
@@ -114,6 +182,7 @@
         if (data.type === "ready" && data.role === "viewer") {
           setStatus("Connected to host. Waiting for the first screen frame…", "connected");
           disconnectButton.disabled = false;
+          remoteControlButton.disabled = false;
         } else if (data.type === "peer-ready") {
           setStatus("Host is online. Waiting for the first screen frame…", "connected");
           frameState.textContent = "Starting stream";
@@ -135,6 +204,7 @@
         if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
         showEmptyState();
         button.disabled = false; disconnectButton.disabled = true;
+        remoteControlEnabled = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false");
         frameState.textContent = "Waiting for host";
         if (event.code === 4006) setStatus("The pairing session expired. Generate a new code on the host.", "error");
         else if (event.code !== 1000) setStatus("Connection closed. Redeem a new one-time code to reconnect.", "error");
