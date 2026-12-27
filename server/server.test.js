@@ -2,12 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import WebSocket from "ws";
 
-process.env.MIRROWEB_HOST_SECRET = "test-secret";
 process.env.ALLOWED_ORIGINS = "https://allowed.example";
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
 const { server } = await import("./server.mjs");
 
-test("signaling server exposes health and protects host pairing endpoint", async t => {
+test("signaling server exposes health and creates one-time host pairing sessions", async t => {
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, "127.0.0.1", resolve);
@@ -22,12 +21,9 @@ test("signaling server exposes health and protects host pairing endpoint", async
   assert.equal(health.status, 200);
   assert.deepEqual(await health.json(), { ok: true, service: "mirroweb-signaling" });
 
-  const denied = await fetch(`${base}/api/pair`, { method: "POST" });
-  assert.equal(denied.status, 401);
-
   const pair = await fetch(`${base}/api/pair`, {
     method: "POST",
-    headers: { authorization: "Bearer test-secret", "content-type": "application/json" },
+    headers: { "content-type": "application/json" },
     body: "{}"
   });
   assert.equal(pair.status, 201);
