@@ -39,6 +39,8 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .viewer-title{font-size:11px;font-weight:600;color:#d9d4ca}
 .screen-mark{color:#c3a574;font-size:14px}
 .frame-state,.viewer-footer{color:#77736c;font-size:10px}
+.control-button{height:32px;padding:0 11px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.035);color:#a9a398;font-size:10px;font-weight:600}
+.control-button[aria-pressed=true]{border-color:rgba(197,166,108,.55);background:rgba(197,166,108,.12);color:#dfc895}
 .icon-button{width:32px;height:32px;padding:0;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.035);color:#c9c2b4;font-size:17px;font-weight:400}
 .icon-button:hover:not(:disabled){background:rgba(255,255,255,.09);filter:none}
 .remote-view{position:relative;flex:1;min-height:420px;display:grid;place-items:center;overflow:hidden;padding:18px;background:#050505}
@@ -46,6 +48,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .empty-icon{width:48px;height:48px;display:grid;place-items:center;margin-bottom:4px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:rgba(255,255,255,.035);color:#bda477;font-size:22px}
 .empty-state strong{color:#bdb7ad;font-size:12px;font-weight:550}
 .empty-state span{font-size:10px}
+.remote-view:focus{outline:none}.remote-view:focus-visible{box-shadow:inset 0 0 0 2px rgba(197,166,108,.45)}
 .remote-view img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
 .remote-view img[hidden],.empty-state[hidden]{display:none}
 .viewer-footer{height:36px;border-top:1px solid rgba(255,255,255,.06);border-bottom:0}
