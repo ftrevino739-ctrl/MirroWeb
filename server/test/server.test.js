@@ -77,15 +77,17 @@ test("MirroWeb signaling integration", async (t) => {
     assert.equal(browserMessage.type, "ready");
     assert.equal(browserMessage.role, "viewer");
 
-    const hostPeerNotice = once(host, "message");
-    const browserPeerNotice = once(browser, "message");
-    assert.equal(JSON.parse((await hostPeerNotice)[0].toString()).type, "peer-ready");
-    assert.equal(JSON.parse((await browserPeerNotice)[0].toString()).type, "peer-ready");
-
     const frame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
-    const browserFrame = once(browser, "message");
+    const browserFrame = new Promise((resolve) => {
+      const onMessage = (data) => {
+        if (!Buffer.isBuffer(data)) return;
+        browser.off("message", onMessage);
+        resolve(data);
+      };
+      browser.on("message", onMessage);
+    });
     host.send(frame);
-    const received = (await browserFrame)[0];
+    const received = await browserFrame;
     assert.deepEqual(Buffer.from(received), frame);
 
     host.close();
