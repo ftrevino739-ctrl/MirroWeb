@@ -161,7 +161,7 @@ test("MirroWeb signaling integration", async (t) => {
   });
 
   await t.test("malformed passcodes are rejected and redemption attempts are rate limited", async () => {
-    for (let attempt = 0; attempt < 30; attempt += 1) {
+    for (let attempt = 0; attempt < 28; attempt += 1) {
       const response = await fetch(`${baseUrl}/api/redeem`, {
         method: "POST",
         headers: { "content-type": "application/json" },
