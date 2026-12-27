@@ -159,6 +159,18 @@ mod input_tests {
         assert!(validate_input_payload(&serde_json::json!({"action":"text","value":"x".repeat(257)})).is_err());
         assert!(validate_input_payload(&serde_json::json!({"action":"text","value":"bad\\ntext"})).is_err());
     }
+
+    #[test]
+    fn accepts_modifier_and_printable_shortcut_keys() {
+        assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"Meta","pressed":true})).is_ok());
+        assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"c","pressed":false})).is_ok());
+    }
+
+    #[test]
+    fn rejects_keys_without_press_state() {
+        assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"Enter"})).is_err());
+        assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"F20","pressed":true})).is_err());
+    }
 }
 
 fn run_pairing(
