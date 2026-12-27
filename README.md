@@ -20,14 +20,14 @@ MirroWeb is a browser-based workspace with an optional Rust host companion for a
 
 ## Not implemented yet
 
-- [x] Initial JPEG screen-frame transport from the Rust Host to the authenticated browser viewer (implementation added; CI and real-device verification pending).
+- [x] Initial JPEG screen-frame transport from the Rust Host to the authenticated browser viewer (implementation added; CI and real-device verification pending). The prototype downsizes frames to at most 1600×900 and sends them at roughly 1.4 frames per second.
 - WebRTC negotiation/ICE handling (the current prototype uses JPEG frames over the authenticated WebSocket).
 - [x] Browser renders incoming JPEG frames in the remote screen panel (implementation added; real session verification pending).
 - Remote keyboard and mouse input.
 - Explicit local approval, permission/revocation UX and end-to-end device testing on macOS, Windows and Linux.
 - A production signaling deployment and TURN relay.
 
-A connected WebSocket means only that the browser and host have authenticated with the signaling service. It does **not** mean that the screen is being streamed.
+A connected WebSocket means only that the browser and host have authenticated with the signaling service. The current source now includes a JPEG frame path, but it must pass CI and a real Mac-to-browser session before streaming can be considered verified.
 
 ## Run the signaling service
 
@@ -50,6 +50,7 @@ Open the GitHub Pages site, enter the deployed signaling service's HTTPS origin 
 ## Security notes
 
 - Pairing codes are random, expire after five minutes and can be redeemed once.
+- Configure `ALLOWED_ORIGINS` to restrict both HTTP pairing requests and WebSocket upgrades to the published web origin.
 - Host and viewer sockets use separate short-lived bearer tokens.
 - The browser stores the viewer token only in memory; it is not written to local storage.
 - Keep the host secret exclusively in the host process environment/configuration input.
