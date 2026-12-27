@@ -11,6 +11,16 @@
   const remoteImage = document.getElementById("remoteImage");
   const emptyState = remoteView.querySelector(".empty-state");
   const connectionPill = document.getElementById("connectionPill");
+  const connectPanel = document.querySelector(".connect-panel");
+  const viewerActions = document.querySelector(".viewer-actions");
+  const enterDesktopMode = () => {
+    document.body.classList.add("desktop-mode");
+    if (disconnectButton.parentElement !== viewerActions) viewerActions.prepend(disconnectButton);
+  };
+  const exitDesktopMode = () => {
+    document.body.classList.remove("desktop-mode");
+    if (disconnectButton.parentElement !== connectPanel) connectPanel.append(disconnectButton);
+  };
   const frameState = document.getElementById("frameState");
   const resolutionLabel = document.getElementById("resolutionLabel");
   let currentFrameUrl = null;
@@ -70,6 +80,7 @@
   };
   const closeSession = (message = "Disconnected") => {
     clearFrameWatchdog();
+    exitDesktopMode();
     sessionToken = null;
     if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
     showEmptyState();
@@ -199,6 +210,8 @@
         let data;
         try { data = JSON.parse(message.data); } catch { return; }
         if (data.type === "ready" && data.role === "viewer") {
+          passcodeInput.value = "";
+          enterDesktopMode();
           setStatus("Connected to host. Waiting for the first screen frame…", "connected");
           disconnectButton.disabled = false;
           remoteControlButton.disabled = true;
@@ -241,6 +254,7 @@
         socket = null; sessionToken = null;
         if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
         showEmptyState();
+        exitDesktopMode();
         button.disabled = false; disconnectButton.disabled = true;
         remoteControlEnabled = false; hostAllowsRemoteControl = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false");
         frameState.textContent = "Waiting for host";
