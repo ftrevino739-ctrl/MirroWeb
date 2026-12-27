@@ -32,6 +32,9 @@
   let hostAllowsRemoteControl = false;
   let lastPointerSentAt = 0;
   let nextCloseMessage = null;
+  let peerConnection = null;
+  let frameChannel = null;
+  let webRtcStarting = false;
 
   const setStatus = (message, state = "idle") => {
     status.textContent = message;
@@ -62,6 +65,87 @@
       frameState.textContent = "No video frames";
     }, 12000);
   };
+  const disposeWebRtc = () => {
+    if (frameChannel) { try { frameChannel.close(); } catch {} frameChannel = null; }
+    if (peerConnection) { try { peerConnection.close(); } catch {} peerConnection = null; }
+    webRtcStarting = false;
+  };
+  const waitForIceGathering = (pc) => new Promise((resolve) => {
+    if (pc.iceGatheringState === "complete") return resolve();
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      pc.removeEventListener("icegatheringstatechange", onChange);
+      clearTimeout(timer);
+      resolve();
+    };
+    const onChange = () => { if (pc.iceGatheringState === "complete") finish(); };
+    const timer = setTimeout(finish, 12000);
+    pc.addEventListener("icegatheringstatechange", onChange);
+  });
+  const renderFrame = (data) => {
+    clearFrameWatchdog();
+    if (currentFrameUrl) URL.revokeObjectURL(currentFrameUrl);
+    const blob = data instanceof Blob ? data : new Blob([data], { type: "image/jpeg" });
+    currentFrameUrl = URL.createObjectURL(blob);
+    remoteImage.src = currentFrameUrl;
+    remoteImage.hidden = false;
+    emptyState.hidden = true;
+    frameState.textContent = frameChannel?.readyState === "open" ? "Receiving direct stream" : "Receiving screen";
+    setStatus("Receiving screen frames.", "connected");
+    remoteImage.onload = () => {
+      if (remoteImage.naturalWidth && remoteImage.naturalHeight) {
+        resolutionLabel.textContent = `${remoteImage.naturalWidth} × ${remoteImage.naturalHeight}`;
+      }
+    };
+  };
+  const startWebRtc = async () => {
+    if (peerConnection || webRtcStarting || !sessionToken || !socket || socket.readyState !== WebSocket.OPEN) return;
+    webRtcStarting = true;
+    try {
+      const configResponse = await fetch(new URL("/api/ice-config", SIGNALING_SERVER), {
+        headers: { authorization: `Bearer ${sessionToken}` },
+        cache: "no-store"
+      });
+      if (!configResponse.ok) throw new Error(`ICE configuration request failed (HTTP ${configResponse.status}).`);
+      const config = await configResponse.json();
+      if (!Array.isArray(config.iceServers) || !config.iceServers.length) throw new Error("The signaling server returned no ICE servers.");
+      const pc = new RTCPeerConnection({ iceServers: config.iceServers });
+      peerConnection = pc;
+      const channel = pc.createDataChannel("mirroweb-frames", { ordered: false, maxRetransmits: 0 });
+      frameChannel = channel;
+      channel.binaryType = "arraybuffer";
+      channel.onmessage = (event) => renderFrame(event.data);
+      channel.onopen = () => {
+        frameState.textContent = "Receiving direct stream";
+        setStatus("Direct WebRTC connection established.", "connected");
+      };
+      channel.onclose = () => {
+        if (peerConnection === pc) setStatus("Direct stream closed. Waiting for relay frames…", "connected");
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "connected") {
+          setStatus("Direct WebRTC connection established.", "connected");
+        } else if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+          setStatus("Direct connection unavailable. Trying the relay stream.", "error");
+        }
+      };
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await waitForIceGathering(pc);
+      if (socket && socket.readyState === WebSocket.OPEN && pc.localDescription) {
+        socket.send(JSON.stringify({ type: "offer", payload: pc.localDescription }));
+      } else {
+        throw new Error("Signaling connection closed before the offer was sent.");
+      }
+    } catch (error) {
+      disposeWebRtc();
+      setStatus(`WebRTC unavailable; using the relay stream. ${error.message || ""}`, "error");
+    } finally {
+      webRtcStarting = false;
+    }
+  };
   const sendInput = (payload) => {
     if (!remoteControlEnabled || !socket || socket.readyState !== WebSocket.OPEN) return;
     socket.send(JSON.stringify({ type: "input", payload }));
@@ -82,6 +166,7 @@
   const closeSession = (message = "Disconnected") => {
     clearFrameWatchdog();
     exitDesktopMode();
+    disposeWebRtc();
     sessionToken = null;
     if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
     showEmptyState();
@@ -197,15 +282,7 @@
       });
       socket.addEventListener("message", (message) => {
         if (message.data instanceof Blob) {
-          clearFrameWatchdog();
-          if (currentFrameUrl) URL.revokeObjectURL(currentFrameUrl);
-          currentFrameUrl = URL.createObjectURL(new Blob([message.data], { type: "image/jpeg" }));
-          remoteImage.src = currentFrameUrl;
-          remoteImage.hidden = false;
-          emptyState.hidden = true;
-          if (remoteImage.naturalWidth && remoteImage.naturalHeight) resolutionLabel.textContent = `${remoteImage.naturalWidth} × ${remoteImage.naturalHeight}`;
-          frameState.textContent = "Receiving screen";
-          setStatus("Receiving screen frames.", "connected");
+          renderFrame(message.data);
           return;
         }
         let data;
@@ -231,11 +308,21 @@
           remoteControlButton.disabled = !allowed;
           remoteControlButton.textContent = allowed ? "Control off" : "Host disabled";
         } else if (data.type === "peer-ready") {
-          setStatus("Host is online. Waiting for the first screen frame…", "connected");
-          frameState.textContent = "Starting stream";
+          setStatus("Host is online. Negotiating direct WebRTC stream…", "connected");
+          frameState.textContent = "Starting direct stream";
           watchForFirstFrame();
+          startWebRtc();
+        } else if (data.type === "answer" && peerConnection) {
+          peerConnection.setRemoteDescription(data.payload).catch((error) => {
+            disposeWebRtc();
+            setStatus(`WebRTC answer rejected; using relay stream. ${error.message || ""}`, "error");
+          });
+        } else if (data.type === "webrtc-error") {
+          disposeWebRtc();
+          setStatus(`WebRTC negotiation failed; using relay stream. ${data.payload?.message || ""}`, "error");
         } else if (data.type === "peer-closed") {
           clearFrameWatchdog();
+          disposeWebRtc();
           remoteControlEnabled = false;
           hostAllowsRemoteControl = false;
           remoteControlButton.disabled = true;
@@ -255,6 +342,7 @@
         clearFrameWatchdog();
         const closeMessage = nextCloseMessage;
         nextCloseMessage = null;
+        disposeWebRtc();
         socket = null; sessionToken = null;
         if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
         showEmptyState();
