@@ -157,7 +157,7 @@ mod input_tests {
     #[test]
     fn rejects_oversized_or_control_text() {
         assert!(validate_input_payload(&serde_json::json!({"action":"text","value":"x".repeat(257)})).is_err());
-        assert!(validate_input_payload(&serde_json::json!({"action":"text","value":"bad\\ntext"})).is_err());
+        assert!(validate_input_payload(&serde_json::json!({"action":"text","value":"bad\ntext"})).is_err());
     }
 
     #[test]
