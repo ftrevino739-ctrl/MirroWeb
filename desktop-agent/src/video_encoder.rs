@@ -1,6 +1,10 @@
 use openh264::{
-    encoder::Encoder,
+    encoder::{
+        BitRate, Complexity, Encoder, EncoderConfig, FrameRate, IntraFramePeriod,
+        RateControlMode, UsageType, VuiConfig,
+    },
     formats::RgbSliceU8,
+    OpenH264API,
 };
 
 /// Stateful H.264 encoder for RGB screen frames.
@@ -13,7 +17,17 @@ pub struct ScreenVideoEncoder {
 
 impl ScreenVideoEncoder {
     pub fn new() -> Result<Self, String> {
-        Encoder::new()
+        let config = EncoderConfig::new()
+            .usage_type(UsageType::ScreenContentRealTime)
+            .rate_control_mode(RateControlMode::Bitrate)
+            .bitrate(BitRate::from_bps(1_500_000))
+            .max_frame_rate(FrameRate::from_hz(10.0))
+            .complexity(Complexity::Low)
+            .num_threads(2)
+            .skip_frames(true)
+            .intra_frame_period(IntraFramePeriod::from_num_frames(30))
+            .vui(VuiConfig::srgb());
+        Encoder::with_api_config(OpenH264API::from_source(), config)
             .map(|encoder| Self { encoder })
             .map_err(|error| format!("Could not initialize H.264 encoder: {error}"))
     }
