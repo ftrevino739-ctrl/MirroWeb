@@ -105,6 +105,7 @@ impl WebRtcBridge {
         let (offer_sender, offer_receiver) = mpsc::channel::<String>();
         let (signal_sender, signal_receiver) = mpsc::channel::<serde_json::Value>();
         let (frame_sender, frame_receiver) = channel::<BytesMut>(1);
+        let frame_receiver = Arc::new(Mutex::new(Some(frame_receiver)));
         let channel_open = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
@@ -129,7 +130,7 @@ impl WebRtcBridge {
                                     let handler = Arc::new(HostHandler {
                                         runtime: runtime.clone(),
                                         gather_complete: gather_sender,
-                                        frame_receiver: Arc::new(Mutex::new(Some(frame_receiver))),
+                                        frame_receiver: frame_receiver.clone(),
                                         channel_open: worker_open.clone(),
                                     });
                                     let configuration = RTCConfigurationBuilder::new()
