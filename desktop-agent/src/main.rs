@@ -12,7 +12,7 @@ use std::{
 };
 
 const APP_NAME: &str = "MirroWeb Host";
-const DEFAULT_SIGNALING_URL: &str = "wss://mirroweb-signaling-ftrevino.onrender.com";
+const DEFAULT_SIGNALING_URL: &str = "wss://mirroweb.onrender.com";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct HostConfig {
