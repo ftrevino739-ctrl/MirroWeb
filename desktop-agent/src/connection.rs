@@ -1,3 +1,4 @@
+use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, ImageBuffer, Rgba};
 use serde::Deserialize;
 use std::{
@@ -34,8 +35,9 @@ pub fn pair_and_wait(
     events: Sender<PairEvent>,
     repaint: eframe::egui::Context,
     stop: Arc<AtomicBool>,
+    control_enabled: Arc<AtomicBool>,
 ) {
-    match run_pairing(wss_url, &events, &stop) {
+    match run_pairing(wss_url, &events, &stop, &control_enabled) {
         Ok(()) => {
             let _ = events.send(PairEvent::Closed);
         }
@@ -66,10 +68,99 @@ fn capture_jpeg() -> Result<Vec<u8>, String> {
     Ok(output.into_inner())
 }
 
+
+fn apply_remote_input(enigo: &mut Enigo, payload: &serde_json::Value) -> Result<(), String> {
+    validate_input_payload(payload)?;
+    match payload["action"].as_str().unwrap_or_default() {
+        "move" => {
+            let x = payload["x"].as_f64().ok_or("missing x coordinate")?;
+            let y = payload["y"].as_f64().ok_or("missing y coordinate")?;
+            let (width, height) = enigo.main_display().map_err(|e| e.to_string())?;
+            if width <= 0 || height <= 0 { return Err("host display has invalid dimensions".into()); }
+            enigo.move_mouse((x * f64::from(width - 1)).round() as i32, (y * f64::from(height - 1)).round() as i32, Coordinate::Abs).map_err(|e| e.to_string())
+        }
+        "button" => {
+            let button = match payload["button"].as_str().unwrap_or_default() {
+                "left" => Button::Left, "right" => Button::Right, "middle" => Button::Middle,
+                _ => return Err("unsupported mouse button".into()),
+            };
+            enigo.button(button, if payload["pressed"].as_bool().unwrap_or(false) { Direction::Press } else { Direction::Release }).map_err(|e| e.to_string())
+        }
+        "scroll" => {
+            let delta = payload["deltaY"].as_i64().unwrap_or(0).clamp(-8, 8) as i32;
+            if delta == 0 { return Ok(()); }
+            enigo.scroll(delta, Axis::Vertical).map_err(|e| e.to_string())
+        }
+        "text" => enigo.text(payload["value"].as_str().unwrap_or_default()).map_err(|e| e.to_string()),
+        "key" => {
+            let key = match payload["key"].as_str().unwrap_or_default() {
+                "Enter" => Key::Return, "Backspace" => Key::Backspace, "Tab" => Key::Tab,
+                "Escape" => Key::Escape, "Delete" => Key::Delete, "ArrowUp" => Key::UpArrow,
+                "ArrowDown" => Key::DownArrow, "ArrowLeft" => Key::LeftArrow,
+                "ArrowRight" => Key::RightArrow, "Home" => Key::Home, "End" => Key::End,
+                "PageUp" => Key::PageUp, "PageDown" => Key::PageDown, " " => Key::Space,
+                _ => return Err("unsupported keyboard key".into()),
+            };
+            enigo.key(key, Direction::Click).map_err(|e| e.to_string())
+        }
+        _ => Err("unsupported input action".into()),
+    }
+}
+
+fn validate_input_payload(payload: &serde_json::Value) -> Result<(), String> {
+    let action = payload.get("action").and_then(|v| v.as_str()).ok_or("missing input action")?;
+    match action {
+        "move" => {
+            let x = payload.get("x").and_then(|v| v.as_f64()).ok_or("missing x")?;
+            let y = payload.get("y").and_then(|v| v.as_f64()).ok_or("missing y")?;
+            if x.is_finite() && y.is_finite() && (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y) { Ok(()) } else { Err("invalid normalized pointer coordinates".into()) }
+        }
+        "button" => {
+            let button = payload.get("button").and_then(|v| v.as_str()).ok_or("missing button")?;
+            if !["left", "right", "middle"].contains(&button) { return Err("unsupported mouse button".into()); }
+            if payload.get("pressed").and_then(|v| v.as_bool()).is_some() { Ok(()) } else { Err("missing pressed state".into()) }
+        }
+        "scroll" => if payload.get("deltaY").and_then(|v| v.as_i64()).is_some() { Ok(()) } else { Err("invalid scroll delta".into()) },
+        "text" => {
+            let value = payload.get("value").and_then(|v| v.as_str()).ok_or("missing text")?;
+            if !value.is_empty() && value.chars().count() <= 256 && !value.chars().any(char::is_control) { Ok(()) } else { Err("invalid text".into()) }
+        }
+        "key" => {
+            let key = payload.get("key").and_then(|v| v.as_str()).ok_or("missing key")?;
+            if ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," "].contains(&key) { Ok(()) } else { Err("unsupported key".into()) }
+        }
+        _ => Err("unsupported input action".into()),
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::validate_input_payload;
+
+    #[test]
+    fn accepts_normalized_pointer_and_known_button() {
+        assert!(validate_input_payload(&serde_json::json!({"action":"move","x":0.5,"y":1.0})).is_ok());
+        assert!(validate_input_payload(&serde_json::json!({"action":"button","button":"left","pressed":true})).is_ok());
+    }
+
+    #[test]
+    fn rejects_out_of_bounds_pointer_and_unknown_button() {
+        assert!(validate_input_payload(&serde_json::json!({"action":"move","x":1.1,"y":0.5})).is_err());
+        assert!(validate_input_payload(&serde_json::json!({"action":"button","button":"launch","pressed":true})).is_err());
+    }
+
+    #[test]
+    fn rejects_oversized_or_control_text() {
+        assert!(validate_input_payload(&serde_json::json!({"action":"text","value":"x".repeat(257)})).is_err());
+        assert!(validate_input_payload(&serde_json::json!({"action":"text","value":"bad\\ntext"})).is_err());
+    }
+}
+
 fn run_pairing(
     wss_url: &str,
     events: &Sender<PairEvent>,
     stop: &AtomicBool,
+    control_enabled: &AtomicBool,
 ) -> Result<(), String> {
     if stop.load(Ordering::Relaxed) {
         return Ok(());
@@ -118,6 +209,8 @@ fn run_pairing(
     let mut viewer_ready = false;
     let mut next_frame = Instant::now();
     let mut last_capture_error = Instant::now() - Duration::from_secs(10);
+    let mut input_backend: Option<Enigo> = None;
+    let mut last_input_event = Instant::now() - Duration::from_secs(1);
     loop {
         if stop.load(Ordering::Relaxed) {
             let _ = socket.close(None);
@@ -138,6 +231,22 @@ fn run_pairing(
                 } else if msg["type"] == "peer-closed" {
                     viewer_ready = false;
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
+                    input_backend = None;
+                } else if msg["type"] == "input" && control_enabled.load(Ordering::Relaxed) {
+                    if last_input_event.elapsed() >= Duration::from_millis(4) {
+                        last_input_event = Instant::now();
+                        if input_backend.is_none() {
+                            match Enigo::new(&Settings::default()) {
+                                Ok(backend) => input_backend = Some(backend),
+                                Err(error) => events.send(PairEvent::StreamStatus(format!("Remote control permission unavailable: {error}. On macOS, allow MirroWeb in System Settings → Privacy & Security → Accessibility."))).ok(),
+                            }
+                        }
+                        if let (Some(backend), Some(payload)) = (input_backend.as_mut(), msg.get("payload")) {
+                            if let Err(error) = apply_remote_input(backend, payload) {
+                                events.send(PairEvent::StreamStatus(format!("Remote input rejected: {error}"))).ok();
+                            }
+                        }
+                    }
                 }
             }
             Ok(Message::Close(frame)) => {
