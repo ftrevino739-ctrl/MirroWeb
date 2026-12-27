@@ -36,8 +36,9 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     for (const socket of sockets) socket.destroy();
     sessions.clear();
     codeIndex.clear();
+    const serverClosed = new Promise(resolve => server.close(resolve));
     server.closeAllConnections();
-    await withTimeout(new Promise(resolve => server.close(resolve)), "HTTP server shutdown", 5000);
+    await withTimeout(serverClosed, "HTTP server shutdown", 5000);
   });
 
   await t.test("health endpoint reports ready with exact CORS origin", async () => {
