@@ -1,5 +1,5 @@
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
-use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, ImageBuffer, Rgba};
+use image::{codecs::jpeg::JpegEncoder, ImageBuffer, Rgba};
 use serde::Deserialize;
 use std::{
     io::Cursor,
