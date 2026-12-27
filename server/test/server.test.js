@@ -5,6 +5,9 @@ import WebSocket from "ws";
 
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
 process.env.ALLOWED_ORIGINS = "https://viewer.example";
+process.env.MIRROWEB_TURN_URLS = "turn:turn.example.test:3478?transport=udp,turns:turn.example.test:5349?transport=tcp";
+process.env.MIRROWEB_TURN_USERNAME = "test-user";
+process.env.MIRROWEB_TURN_CREDENTIAL = "test-credential";
 const { server, wss, sessions, codeIndex, clean, stopMaintenance } = await import("../server.mjs");
 
 let baseUrl;
@@ -106,6 +109,26 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     const viewer = await redeemResponse.json();
     assert.equal(typeof viewer.viewerToken, "string");
     assert.equal(viewer.expiresInSeconds, 3600);
+
+    const unauthenticatedIce = await fetch(`${baseUrl}/api/ice-config`);
+    assert.equal(unauthenticatedIce.status, 401);
+    const [hostIceResponse, viewerIceResponse] = await Promise.all([
+      fetch(`${baseUrl}/api/ice-config`, { headers: { authorization: `Bearer ${pair.hostToken}` } }),
+      fetch(`${baseUrl}/api/ice-config`, { headers: { authorization: `Bearer ${viewer.viewerToken}` } })
+    ]);
+    assert.equal(hostIceResponse.status, 200);
+    assert.equal(viewerIceResponse.status, 200);
+    const hostIce = await hostIceResponse.json();
+    const viewerIce = await viewerIceResponse.json();
+    assert.deepEqual(hostIce, viewerIce);
+    assert.deepEqual(hostIce.iceServers, [
+      { urls: ["stun:stun.l.google.com:19302"] },
+      {
+        urls: ["turn:turn.example.test:3478?transport=udp", "turns:turn.example.test:5349?transport=tcp"],
+        username: "test-user",
+        credential: "test-credential"
+      }
+    ]);
 
     const replay = await fetch(`${baseUrl}/api/redeem`, {
       method: "POST",
