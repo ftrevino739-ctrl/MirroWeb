@@ -10,6 +10,14 @@ const { server, sessions, codeIndex, clean } = await import("../server.mjs");
 let baseUrl;
 let wsUrl;
 
+const withTimeout = (promise, label, milliseconds = 10000) => Promise.race([
+  promise,
+  new Promise((_, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), milliseconds);
+    timer.unref?.();
+  })
+]);
+
 test("MirroWeb signaling integration", async (t) => {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -24,7 +32,8 @@ test("MirroWeb signaling integration", async (t) => {
     }
     sessions.clear();
     codeIndex.clear();
-    await new Promise((resolve) => server.close(resolve));
+    server.closeAllConnections();
+    await withTimeout(new Promise((resolve) => server.close(resolve)), "HTTP server shutdown", 5000);
   });
 
   await t.test("health endpoint reports ready with exact CORS origin", async () => {
@@ -102,17 +111,17 @@ test("MirroWeb signaling integration", async (t) => {
 
     const host = new WebSocket(wsUrl);
     const browser = new WebSocket(wsUrl);
-    await Promise.all([once(host, "open"), once(browser, "open")]);
+    await Promise.all([withTimeout(once(host, "open"), "host websocket open"), withTimeout(once(browser, "open"), "viewer websocket open")]);
 
     const hostReady = once(host, "message");
     host.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
-    const hostMessage = JSON.parse((await hostReady)[0].toString());
+    const hostMessage = JSON.parse((await withTimeout(hostReady, "host authentication")[0].toString());
     assert.equal(hostMessage.type, "ready");
     assert.equal(hostMessage.role, "host");
 
     const browserReady = once(browser, "message");
     browser.send(JSON.stringify({ type: "auth", role: "viewer", token: viewer.viewerToken }));
-    const browserMessage = JSON.parse((await browserReady)[0].toString());
+    const browserMessage = JSON.parse((await withTimeout(browserReady, "viewer authentication"))[0].toString());
     assert.equal(browserMessage.type, "ready");
     assert.equal(browserMessage.role, "viewer");
 
@@ -126,12 +135,12 @@ test("MirroWeb signaling integration", async (t) => {
       browser.on("message", onMessage);
     });
     host.send(frame);
-    const received = await browserFrame;
+    const received = await withTimeout(browserFrame, "binary screen frame relay");
     assert.deepEqual(Buffer.from(received), frame);
 
     host.close();
     browser.close();
-    await Promise.all([once(host, "close"), once(browser, "close")]);
+    await Promise.all([withTimeout(once(host, "close"), "host websocket close"), withTimeout(once(browser, "close"), "viewer websocket close")]);
   });
 
   await t.test("expired sessions close the connected host socket", async () => {
@@ -146,15 +155,15 @@ test("MirroWeb signaling integration", async (t) => {
     const session = sessions.get(sessionId);
 
     const host = new WebSocket(wsUrl);
-    await once(host, "open");
+    await withTimeout(once(host, "open"), "expiry-test host websocket open");
     const ready = once(host, "message");
     host.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
-    assert.equal(JSON.parse((await ready)[0].toString()).type, "ready");
+    assert.equal(JSON.parse((await withTimeout(ready, "expiry-test host authentication"))[0].toString()).type, "ready");
 
     const closed = once(host, "close");
     session.expiresAt = Date.now() - 1;
     clean();
-    const [closeCode, reason] = await closed;
+    const [closeCode, reason] = await withTimeout(closed, "expired host websocket close");
     assert.equal(closeCode, 4006);
     assert.equal(reason.toString(), "session_expired");
     assert.equal(sessions.has(sessionId), false);
