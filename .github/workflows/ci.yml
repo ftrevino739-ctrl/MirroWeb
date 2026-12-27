@@ -22,7 +22,9 @@ jobs:
         with:
           node-version: 22
       - run: node --check app.js
+      - run: node --check server/server.mjs
+      - run: node --check server/test/server.test.js
       - run: test -s index.html && test -s styles.css && test -s app.js
       - name: Test signaling and pairing service
         working-directory: server
-        run: npm install --no-audit --no-fund && npm test
+        run: npm install --no-audit --no-fund && timeout 90s npm test
