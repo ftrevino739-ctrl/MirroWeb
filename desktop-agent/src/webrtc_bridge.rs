@@ -49,13 +49,14 @@ impl PeerConnectionEventHandler for HostHandler {
         }
         let receiver_slot = self.frame_receiver.clone();
         let runtime = self.runtime.clone();
+        let task_runtime = runtime.clone();
         let channel_open = self.channel_open.clone();
         runtime.spawn(Box::pin(async move {
             let mut frames = loop {
                 if let Some(receiver) = receiver_slot.lock().ok().and_then(|mut slot| slot.take()) {
                     break receiver;
                 }
-                runtime.sleep(Duration::from_millis(10)).await;
+                task_runtime.sleep(Duration::from_millis(10)).await;
             };
             let mut opened = false;
             let mut frame_id = 0u32;
