@@ -222,6 +222,11 @@
           watchForFirstFrame();
         } else if (data.type === "peer-closed") {
           clearFrameWatchdog();
+          remoteControlEnabled = false;
+          hostAllowsRemoteControl = false;
+          remoteControlButton.disabled = true;
+          remoteControlButton.textContent = "Host disconnected";
+          remoteControlButton.setAttribute("aria-pressed", "false");
           setStatus("The other device disconnected.", "error");
           showEmptyState();
           frameState.textContent = "Host disconnected";
