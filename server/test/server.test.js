@@ -30,14 +30,14 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
   baseUrl = `http://127.0.0.1:${address.port}`;
   wsUrl = `ws://127.0.0.1:${address.port}/ws`;
 
-  t.after(() => {
+  t.after(async () => {
     stopMaintenance();
     for (const client of wss.clients) client.terminate();
     for (const socket of sockets) socket.destroy();
     sessions.clear();
     codeIndex.clear();
     server.closeAllConnections();
-    server.close();
+    await withTimeout(new Promise(resolve => server.close(resolve)), "HTTP server shutdown", 5000);
   });
 
   await t.test("health endpoint reports ready with exact CORS origin", async () => {
