@@ -20,7 +20,7 @@ cargo test
 cargo build --release
 ```
 
-The CI workflow builds Windows, macOS and Linux host binaries and packages Windows and macOS artifacts.
+The native GitHub Actions workflow builds Windows, macOS and Linux host binaries and packages Windows and macOS artifacts when desktop or packaging files change.
 
 ## Current capabilities and limits
 
