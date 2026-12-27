@@ -2,38 +2,32 @@
 
 Native desktop companion written in Rust with egui.
 
-## Windows build and installation
+## End-user flow
 
-On Windows 10/11, install Rust stable with the MSVC toolchain and run:
+1. Install and open MirroWeb Host.
+2. Press **Generate pairing code**.
+3. Open the MirroWeb website and enter the displayed one-time code.
 
-```powershell
+The signaling endpoint is built into the application. Users do not need to install Node.js, configure a WSS URL, create a server secret or edit configuration files. The host requests a short-lived session from the hosted service over HTTPS, then authenticates its WSS connection with a session-specific token.
+
+macOS may ask the user to grant Screen Recording permission the first time capture is requested. This OS permission cannot be silently bypassed.
+
+## Build
+
+```sh
 cd desktop-agent
 cargo test
 cargo build --release
 ```
 
-The executable is `target\\release\\mirroweb-host.exe`. The CI workflow also creates a portable ZIP and an Inno Setup installer (`.exe`) for Windows x64. The installer uses the current user's LocalAppData folder and does not require administrator rights or a background service.
+The CI workflow builds Windows, macOS and Linux host binaries and packages Windows and macOS artifacts.
 
-## Run
+## Current capabilities and limits
 
-Install Rust stable and the platform graphics development dependencies, then:
-
-```sh
-cd desktop-agent
-cargo run
-```
-
-## Implemented
-
-- Native application window for Windows and Linux.
-- Editable computer name and persistent settings.
-- Secure signaling URL validation (`wss://` only, no embedded credentials, query tokens or fragments).
-- On-demand local monitor screenshot preview using XCap; capture runs on a worker thread so the window remains responsive.
-- The screenshot is captured only after the user presses **Capture screen** and is not uploaded or transmitted.
-- Unit tests for signaling URL validation and invalid local settings.
-
-## Not connected yet
-
-The signaling service has not been deployed. The host therefore does not issue passcodes or accept remote sessions. The GitHub Pages site remains a minimal passcode field and Redeem button, but redemption is intentionally inactive until the server exists.
-
-Continuous screen streaming, WebRTC, remote input, app launching and file transfer are not enabled. Each capability will require explicit local approval and session-scoped authorization. Arbitrary shell execution is out of scope.
+- Native host UI and persistent computer name.
+- Built-in secure signaling endpoint.
+- One-time pairing code and authenticated host socket.
+- JPEG screen frames sent to the paired browser while the viewer is connected.
+- No remote keyboard/mouse control yet.
+- Screen capture requires OS permission and an active paired viewer.
+- The public service must be deployed and tested before the embedded endpoint is considered live.
