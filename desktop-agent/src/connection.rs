@@ -195,7 +195,7 @@ fn run_pairing(
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(15))
         .build().map_err(|e| format!("Could not create HTTPS client: {e}"))?;
-    let response = client.post(api)
+    let response = client.post(api.clone())
         .json(&serde_json::json!({}))
         .send().map_err(|e| format!("Pairing request failed: {e}"))?;
     if !response.status().is_success() {
