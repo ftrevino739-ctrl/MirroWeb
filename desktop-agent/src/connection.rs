@@ -172,7 +172,34 @@ fn validate_input_payload(payload: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod input_tests {
-    use super::validate_input_payload;
+    use super::{release_held_remote_inputs, track_remote_input, validate_input_payload};
+    use std::collections::HashMap;
+
+    #[test]
+    fn tracks_pressed_inputs_and_removes_released_inputs() {
+        let mut held = HashMap::new();
+        let left_down = serde_json::json!({"action":"button","button":"left","pressed":true});
+        let meta_down = serde_json::json!({"action":"key","key":"Meta","pressed":true});
+        track_remote_input(&left_down, &mut held);
+        track_remote_input(&meta_down, &mut held);
+        assert_eq!(held.len(), 2);
+
+        let left_up = serde_json::json!({"action":"button","button":"left","pressed":false});
+        track_remote_input(&left_up, &mut held);
+        assert_eq!(held.len(), 1);
+        assert!(held.contains_key("key:Meta"));
+    }
+
+    #[test]
+    fn clears_held_input_state_when_no_backend_remains() {
+        let mut held = HashMap::new();
+        track_remote_input(
+            &serde_json::json!({"action":"key","key":"Shift","pressed":true}),
+            &mut held,
+        );
+        release_held_remote_inputs(None, &mut held);
+        assert!(held.is_empty());
+    }
 
     #[test]
     fn accepts_normalized_pointer_and_known_button() {
