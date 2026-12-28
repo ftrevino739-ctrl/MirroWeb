@@ -403,20 +403,25 @@ fn run_pairing(
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
                     input_backend = None;
                 } else if msg["type"] == "input" && control_enabled.load(Ordering::Relaxed) {
-                    if last_input_event.elapsed() >= Duration::from_millis(4) {
-                        last_input_event = Instant::now();
-                        if input_backend.is_none() && !input_backend_attempted {
-                            input_backend_attempted = true;
-                            match Enigo::new(&Settings::default()) {
-                                Ok(backend) => input_backend = Some(backend),
-                                Err(error) => { events.send(PairEvent::StreamStatus(format!("Remote control permission unavailable: {error}. On macOS, allow MirroWeb in System Settings → Privacy & Security → Accessibility."))).ok(); },
+                    if let Some(payload) = msg.get("payload") {
+                        let is_pointer_move = payload["action"] == "move";
+                        if !is_pointer_move || last_input_event.elapsed() >= Duration::from_millis(4) {
+                            if is_pointer_move {
+                                last_input_event = Instant::now();
                             }
-                        }
-                        if let (Some(backend), Some(payload)) = (input_backend.as_mut(), msg.get("payload")) {
-                            if let Err(error) = apply_remote_input(backend, payload) {
-                                events.send(PairEvent::StreamStatus(format!("Remote input rejected: {error}"))).ok();
-                            } else {
-                                track_remote_input(payload, &mut held_remote_inputs);
+                            if input_backend.is_none() && !input_backend_attempted {
+                                input_backend_attempted = true;
+                                match Enigo::new(&Settings::default()) {
+                                    Ok(backend) => input_backend = Some(backend),
+                                    Err(error) => { events.send(PairEvent::StreamStatus(format!("Remote control permission unavailable: {error}. On macOS, allow MirroWeb in System Settings → Privacy & Security → Accessibility."))).ok(); },
+                                }
+                            }
+                            if let Some(backend) = input_backend.as_mut() {
+                                if let Err(error) = apply_remote_input(backend, payload) {
+                                    events.send(PairEvent::StreamStatus(format!("Remote input rejected: {error}"))).ok();
+                                } else {
+                                    track_remote_input(payload, &mut held_remote_inputs);
+                                }
                             }
                         }
                     }
