@@ -316,6 +316,10 @@
     }
   });
   remoteView.addEventListener("blur", releaseRemoteInputs);
+  window.addEventListener("blur", releaseRemoteInputs);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) releaseRemoteInputs();
+  });
   fullscreenButton.addEventListener("click", async () => {
     try {
       if (document.fullscreenElement === remoteView.closest(".viewer-panel")) await document.exitFullscreen();
