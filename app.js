@@ -31,6 +31,8 @@
   let remoteControlEnabled = false;
   let hostAllowsRemoteControl = false;
   let lastPointerSentAt = 0;
+  const pressedPointerButtons = new Set();
+  const pressedRemoteKeys = new Set();
   let nextCloseMessage = null;
   let peerConnection = null;
   let frameChannel = null;
@@ -184,9 +186,18 @@
     }
   };
   const sendInput = (payload) => {
-    if (!remoteControlEnabled || !socket || socket.readyState !== WebSocket.OPEN) return;
+    if (!remoteControlEnabled || !socket || socket.readyState !== WebSocket.OPEN) return false;
+    if (socket.bufferedAmount > 512 * 1024) return false;
     socket.send(JSON.stringify({ type: "input", payload }));
+    return true;
   };
+  const releaseRemoteInputs = () => {
+    for (const button of pressedPointerButtons) sendInput({ action: "button", button, pressed: false });
+    for (const key of pressedRemoteKeys) sendInput({ action: "key", key, pressed: false });
+    pressedPointerButtons.clear();
+    pressedRemoteKeys.clear();
+  };
+  const pointerButtonName = (button) => button === 2 ? "right" : button === 1 ? "middle" : "left";
   const imagePoint = (clientX, clientY) => {
     if (!remoteImage.naturalWidth || !remoteImage.naturalHeight) return null;
     const rect = remoteImage.getBoundingClientRect();
@@ -202,6 +213,7 @@
   };
   const closeSession = (message = "Disconnected") => {
     clearFrameWatchdog();
+    releaseRemoteInputs();
     exitDesktopMode();
     disposeWebRtc();
     sessionToken = null;
@@ -223,10 +235,7 @@
   });
   remoteControlButton.addEventListener("click", () => {
     if (!hostAllowsRemoteControl) return;
-    if (remoteControlEnabled) {
-      ["left","right","middle"].forEach(button => sendInput({ action: "button", button, pressed: false }));
-      ["Meta","Control","Shift","Alt"].forEach(key => sendInput({ action: "key", key, pressed: false }));
-    }
+    if (remoteControlEnabled) releaseRemoteInputs();
     remoteControlEnabled = !remoteControlEnabled;
     remoteControlButton.setAttribute("aria-pressed", String(remoteControlEnabled));
     remoteControlButton.textContent = remoteControlEnabled ? "Control on" : "Control off";
@@ -242,19 +251,29 @@
     sendInput({ action: "move", ...point });
   });
   remoteView.addEventListener("pointerdown", (event) => {
-    if (!remoteControlEnabled || event.button > 2) return;
+    if (!remoteControlEnabled || event.button < 0 || event.button > 2) return;
     const point = imagePoint(event.clientX, event.clientY);
     if (!point) return;
-    remoteView.focus();
-    remoteView.setPointerCapture?.(event.pointerId);
+    remoteView.focus({ preventScroll: true });
+    try { remoteView.setPointerCapture(event.pointerId); } catch {}
     sendInput({ action: "move", ...point });
-    sendInput({ action: "button", button: event.button === 2 ? "right" : event.button === 1 ? "middle" : "left", pressed: true });
+    const buttonName = pointerButtonName(event.button);
+    if (sendInput({ action: "button", button: buttonName, pressed: true })) pressedPointerButtons.add(buttonName);
     event.preventDefault();
   });
-  remoteView.addEventListener("pointerup", (event) => {
-    if (!remoteControlEnabled || event.button > 2) return;
-    sendInput({ action: "button", button: event.button === 2 ? "right" : event.button === 1 ? "middle" : "left", pressed: false });
+  const releasePointerButton = (event) => {
+    if (!remoteControlEnabled) return;
+    const buttonName = pointerButtonName(event.button);
+    if (pressedPointerButtons.has(buttonName)) {
+      sendInput({ action: "button", button: buttonName, pressed: false });
+      pressedPointerButtons.delete(buttonName);
+    }
     event.preventDefault();
+  };
+  remoteView.addEventListener("pointerup", releasePointerButton);
+  remoteView.addEventListener("pointercancel", releaseRemoteInputs);
+  remoteView.addEventListener("lostpointercapture", (event) => {
+    if (event.buttons === 0 && pressedPointerButtons.size) releaseRemoteInputs();
   });
   remoteView.addEventListener("contextmenu", (event) => { if (remoteControlEnabled) event.preventDefault(); });
   remoteView.addEventListener("wheel", (event) => {
@@ -266,22 +285,22 @@
   const specialKeys = ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Meta","Control","Shift","Alt"];
   remoteView.addEventListener("keydown", (event) => {
     if (!remoteControlEnabled) return;
-    if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) sendInput({ action: "text", value: event.key });
-    else if (specialKeys.includes(event.key) || event.key.length === 1) sendInput({ action: "key", key: event.key, pressed: true });
-    else return;
+    if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (!event.repeat) sendInput({ action: "text", value: event.key });
+    } else if (specialKeys.includes(event.key) || event.key.length === 1) {
+      if (sendInput({ action: "key", key: event.key, pressed: true })) pressedRemoteKeys.add(event.key);
+    } else return;
     event.preventDefault();
   });
   remoteView.addEventListener("keyup", (event) => {
     if (!remoteControlEnabled) return;
-    if (specialKeys.includes(event.key) || (event.key.length === 1 && (event.metaKey || event.ctrlKey || event.altKey))) {
+    if (pressedRemoteKeys.has(event.key)) {
       sendInput({ action: "key", key: event.key, pressed: false });
+      pressedRemoteKeys.delete(event.key);
       event.preventDefault();
     }
   });
-  remoteView.addEventListener("blur", () => {
-    if (!remoteControlEnabled) return;
-    ["Meta","Control","Shift","Alt"].forEach(key => sendInput({ action: "key", key, pressed: false }));
-  });
+  remoteView.addEventListener("blur", releaseRemoteInputs);
   fullscreenButton.addEventListener("click", async () => {
     try {
       if (document.fullscreenElement === remoteView.closest(".viewer-panel")) await document.exitFullscreen();
@@ -333,10 +352,7 @@
           remoteControlButton.textContent = "Waiting for host";
         } else if (data.type === "control-status") {
           const allowed = data.payload?.enabled === true;
-          if (!allowed && remoteControlEnabled) {
-            ["left","right","middle"].forEach(button => sendInput({ action: "button", button, pressed: false }));
-            ["Meta","Control","Shift","Alt"].forEach(key => sendInput({ action: "key", key, pressed: false }));
-          }
+          if (!allowed && remoteControlEnabled) releaseRemoteInputs();
           hostAllowsRemoteControl = allowed;
           if (!allowed) {
             remoteControlEnabled = false;
@@ -360,6 +376,7 @@
         } else if (data.type === "peer-closed") {
           clearFrameWatchdog();
           disposeWebRtc();
+          releaseRemoteInputs();
           remoteControlEnabled = false;
           hostAllowsRemoteControl = false;
           remoteControlButton.disabled = true;
@@ -385,7 +402,7 @@
         showEmptyState();
         exitDesktopMode();
         button.disabled = false; disconnectButton.disabled = true;
-        remoteControlEnabled = false; hostAllowsRemoteControl = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false");
+        releaseRemoteInputs(); remoteControlEnabled = false; hostAllowsRemoteControl = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false");
         frameState.textContent = "Waiting for host";
         if (closeMessage) setStatus(closeMessage, "error");
         else if (event.code === 4006) setStatus("The pairing session expired. Generate a new code on the host.", "error");
