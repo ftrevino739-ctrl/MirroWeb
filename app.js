@@ -197,7 +197,7 @@
     pressedPointerButtons.clear();
     pressedRemoteKeys.clear();
   };
-  const pointerButtonName = (button) => button === 2 ? "right" : button === 1 ? "middle" : "left";
+  const pointerButtonName = (button) => ({ 0: "left", 1: "middle", 2: "right", 3: "back", 4: "forward" })[button] || null;
   const imagePoint = (clientX, clientY) => {
     if (!remoteImage.naturalWidth || !remoteImage.naturalHeight) return null;
     const rect = remoteImage.getBoundingClientRect();
@@ -251,20 +251,20 @@
     sendInput({ action: "move", ...point });
   });
   remoteView.addEventListener("pointerdown", (event) => {
-    if (!remoteControlEnabled || event.button < 0 || event.button > 2) return;
+    if (!remoteControlEnabled || event.button < 0 || event.button > 4) return;
     const point = imagePoint(event.clientX, event.clientY);
     if (!point) return;
     remoteView.focus({ preventScroll: true });
     try { remoteView.setPointerCapture(event.pointerId); } catch {}
     sendInput({ action: "move", ...point });
     const buttonName = pointerButtonName(event.button);
-    if (sendInput({ action: "button", button: buttonName, pressed: true })) pressedPointerButtons.add(buttonName);
+    if (buttonName && sendInput({ action: "button", button: buttonName, pressed: true })) pressedPointerButtons.add(buttonName);
     event.preventDefault();
   });
   const releasePointerButton = (event) => {
     if (!remoteControlEnabled) return;
     const buttonName = pointerButtonName(event.button);
-    if (pressedPointerButtons.has(buttonName)) {
+    if (buttonName && pressedPointerButtons.has(buttonName)) {
       sendInput({ action: "button", button: buttonName, pressed: false });
       pressedPointerButtons.delete(buttonName);
     }
@@ -282,7 +282,7 @@
     if (deltaY) sendInput({ action: "scroll", deltaY });
     event.preventDefault();
   }, { passive: false });
-  const specialKeys = ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Meta","Control","Shift","Alt"];
+  const specialKeys = ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Meta","Control","Shift","Alt","CapsLock",...Array.from({ length: 12 }, (_, index) => `F${index + 1}`)];
   remoteView.addEventListener("keydown", (event) => {
     if (!remoteControlEnabled) return;
     if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
