@@ -6,6 +6,7 @@ use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Sender, TryRecvError, TrySendError},
+        HashMap,
         Arc,
     },
     thread,
@@ -110,6 +111,34 @@ fn apply_remote_input(enigo: &mut Enigo, payload: &serde_json::Value) -> Result<
             enigo.key(key, if pressed { Direction::Press } else { Direction::Release }).map_err(|e| e.to_string())
         }
         _ => Err("unsupported input action".into()),
+    }
+}
+
+fn release_held_remote_inputs(
+    backend: Option<&mut Enigo>,
+    held: &mut HashMap<String, serde_json::Value>,
+) {
+    if let Some(backend) = backend {
+        for payload in held.values() {
+            let mut release = payload.clone();
+            release["pressed"] = serde_json::Value::Bool(false);
+            let _ = apply_remote_input(backend, &release);
+        }
+    }
+    held.clear();
+}
+
+fn track_remote_input(payload: &serde_json::Value, held: &mut HashMap<String, serde_json::Value>) {
+    let action = payload["action"].as_str().unwrap_or_default();
+    let identity = match action {
+        "button" => format!("button:{}", payload["button"].as_str().unwrap_or_default()),
+        "key" => format!("key:{}", payload["key"].as_str().unwrap_or_default()),
+        _ => return,
+    };
+    if payload["pressed"].as_bool().unwrap_or(false) {
+        held.insert(identity, payload.clone());
+    } else {
+        held.remove(&identity);
     }
 }
 
@@ -283,6 +312,7 @@ fn run_pairing(
     let _capture_worker_guard = CaptureWorkerGuard(capture_stop);
     let mut last_capture_error = Instant::now() - Duration::from_secs(10);
     let mut input_backend: Option<Enigo> = None;
+    let mut held_remote_inputs: HashMap<String, serde_json::Value> = HashMap::new();
     let mut input_backend_attempted = false;
     let mut last_input_event = Instant::now() - Duration::from_secs(1);
     let mut last_control_state: Option<bool> = None;
@@ -294,10 +324,12 @@ fn run_pairing(
             }
         }
         if !control_enabled.load(Ordering::Relaxed) {
+            release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
             input_backend = None;
             input_backend_attempted = false;
         }
         if stop.load(Ordering::Relaxed) {
+            release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
             let _ = socket.close(None);
             return Ok(());
         }
@@ -340,6 +372,7 @@ fn run_pairing(
                     }
                     viewer_ready = false;
                     stream_active.store(false, Ordering::Relaxed);
+                    release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
                     input_backend = None;
                 } else if msg["type"] == "input" && control_enabled.load(Ordering::Relaxed) {
@@ -355,12 +388,15 @@ fn run_pairing(
                         if let (Some(backend), Some(payload)) = (input_backend.as_mut(), msg.get("payload")) {
                             if let Err(error) = apply_remote_input(backend, payload) {
                                 events.send(PairEvent::StreamStatus(format!("Remote input rejected: {error}"))).ok();
+                            } else {
+                                track_remote_input(payload, &mut held_remote_inputs);
                             }
                         }
                     }
                 }
             }
             Ok(Message::Close(frame)) => {
+                release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
                 if frame.as_ref().is_some_and(|frame| frame.reason.to_string() == "session_expired") {
                     return Err("Pairing session expired. Generate a new code.".to_owned());
                 }
