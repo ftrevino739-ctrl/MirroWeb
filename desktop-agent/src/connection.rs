@@ -402,6 +402,7 @@ fn run_pairing(
                     release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
                     input_backend = None;
+                    input_backend_attempted = false;
                 } else if msg["type"] == "input" && control_enabled.load(Ordering::Relaxed) {
                     if let Some(payload) = msg.get("payload") {
                         let is_pointer_move = payload["action"] == "move";
@@ -437,7 +438,10 @@ fn run_pairing(
             Ok(Message::Ping(data)) => socket.send(Message::Pong(data)).map_err(|e| e.to_string())?,
             Ok(_) => {}
             Err(WsError::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
-            Err(error) => return Err(format!("Signaling socket error: {error}")),
+            Err(error) => {
+                release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
+                return Err(format!("Signaling socket error: {error}"));
+            },
         }
 
         if paired && viewer_ready {
