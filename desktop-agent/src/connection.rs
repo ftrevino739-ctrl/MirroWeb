@@ -86,6 +86,7 @@ fn apply_remote_input(enigo: &mut Enigo, payload: &serde_json::Value) -> Result<
         "button" => {
             let button = match payload["button"].as_str().unwrap_or_default() {
                 "left" => Button::Left, "right" => Button::Right, "middle" => Button::Middle,
+                "back" => Button::Back, "forward" => Button::Forward,
                 _ => return Err("unsupported mouse button".into()),
             };
             enigo.button(button, if payload["pressed"].as_bool().unwrap_or(false) { Direction::Press } else { Direction::Release }).map_err(|e| e.to_string())
@@ -104,6 +105,10 @@ fn apply_remote_input(enigo: &mut Enigo, payload: &serde_json::Value) -> Result<
                 "ArrowRight" => Key::RightArrow, "Home" => Key::Home, "End" => Key::End,
                 "PageUp" => Key::PageUp, "PageDown" => Key::PageDown, " " => Key::Space,
                 "Meta" => Key::Meta, "Control" => Key::Control, "Shift" => Key::Shift, "Alt" => Key::Alt,
+                "CapsLock" => Key::CapsLock,
+                "F1" => Key::F1, "F2" => Key::F2, "F3" => Key::F3, "F4" => Key::F4,
+                "F5" => Key::F5, "F6" => Key::F6, "F7" => Key::F7, "F8" => Key::F8,
+                "F9" => Key::F9, "F10" => Key::F10, "F11" => Key::F11, "F12" => Key::F12,
                 value if value.chars().count() == 1 => Key::Unicode(value.chars().next().unwrap()),
                 _ => return Err("unsupported keyboard key".into()),
             };
@@ -152,7 +157,7 @@ fn validate_input_payload(payload: &serde_json::Value) -> Result<(), String> {
         }
         "button" => {
             let button = payload.get("button").and_then(|v| v.as_str()).ok_or("missing button")?;
-            if !["left", "right", "middle"].contains(&button) { return Err("unsupported mouse button".into()); }
+            if !["left", "right", "middle", "back", "forward"].contains(&button) { return Err("unsupported mouse button".into()); }
             if payload.get("pressed").and_then(|v| v.as_bool()).is_some() { Ok(()) } else { Err("missing pressed state".into()) }
         }
         "scroll" => if payload.get("deltaY").and_then(|v| v.as_i64()).is_some() { Ok(()) } else { Err("invalid scroll delta".into()) },
@@ -162,7 +167,7 @@ fn validate_input_payload(payload: &serde_json::Value) -> Result<(), String> {
         }
         "key" => {
             let key = payload.get("key").and_then(|v| v.as_str()).ok_or("missing key")?;
-            if ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Meta","Control","Shift","Alt"].contains(&key) || (key.chars().count() == 1 && !key.chars().any(char::is_control)) {
+            if ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Meta","Control","Shift","Alt","CapsLock","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","F12"].contains(&key) || (key.chars().count() == 1 && !key.chars().any(char::is_control)) {
                 if payload.get("pressed").and_then(|v| v.as_bool()).is_some() { Ok(()) } else { Err("missing key pressed state".into()) }
             } else { Err("unsupported key".into()) }
         }
@@ -205,6 +210,8 @@ mod input_tests {
     fn accepts_normalized_pointer_and_known_button() {
         assert!(validate_input_payload(&serde_json::json!({"action":"move","x":0.5,"y":1.0})).is_ok());
         assert!(validate_input_payload(&serde_json::json!({"action":"button","button":"left","pressed":true})).is_ok());
+        assert!(validate_input_payload(&serde_json::json!({"action":"button","button":"back","pressed":true})).is_ok());
+        assert!(validate_input_payload(&serde_json::json!({"action":"button","button":"forward","pressed":false})).is_ok());
     }
 
     #[test]
@@ -223,6 +230,8 @@ mod input_tests {
     fn accepts_modifier_and_printable_shortcut_keys() {
         assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"Meta","pressed":true})).is_ok());
         assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"c","pressed":false})).is_ok());
+        assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"F11","pressed":true})).is_ok());
+        assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"CapsLock","pressed":false})).is_ok());
     }
 
     #[test]
