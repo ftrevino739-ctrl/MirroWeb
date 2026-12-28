@@ -3,7 +3,7 @@ use openh264::{
         BitRate, Complexity, Encoder, EncoderConfig, FrameRate, IntraFramePeriod,
         Level, Profile, RateControlMode, UsageType, VuiConfig,
     },
-    formats::RgbSliceU8,
+    formats::{RgbSliceU8, YUVBuffer},
     OpenH264API,
 };
 
@@ -52,8 +52,9 @@ impl ScreenVideoEncoder {
         }
 
         let source = RgbSliceU8::new(rgb, (width as usize, height as usize));
+        let yuv = YUVBuffer::from_rgb_source(source);
         self.encoder
-            .encode(&source)
+            .encode(&yuv)
             .map(|bitstream| bitstream.to_vec())
             .map_err(|error| format!("H.264 frame encoding failed: {error}"))
     }
