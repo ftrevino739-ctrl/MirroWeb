@@ -9,8 +9,8 @@ use openh264::{
 
 /// Stateful H.264 encoder for RGB screen frames.
 ///
-/// OpenH264 accepts packed RGB input and emits Annex-B H.264 NAL units. The
-/// WebRTC bridge can packetize those encoded access units as RTP samples.
+/// Converts packed RGB frames to YUV420 before encoding Annex-B H.264 NAL units.
+/// The WebRTC bridge can packetize those encoded access units as RTP samples.
 pub struct ScreenVideoEncoder {
     encoder: Encoder,
 }
