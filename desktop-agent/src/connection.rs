@@ -2,11 +2,11 @@ use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Se
 use image::{codecs::jpeg::JpegEncoder, ImageBuffer, Rgba};
 use serde::Deserialize;
 use std::{
+    collections::HashMap,
     io::Cursor,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, Sender, TryRecvError, TrySendError},
-        HashMap,
         Arc,
     },
     thread,
