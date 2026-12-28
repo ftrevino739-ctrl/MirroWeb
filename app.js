@@ -6,6 +6,9 @@
   const disconnectButton = document.getElementById("disconnectButton");
   const fullscreenButton = document.getElementById("fullscreenButton");
   const remoteControlButton = document.getElementById("remoteControlButton");
+  const launcherButton = document.getElementById("launcherButton");
+  const switchAppButton = document.getElementById("switchAppButton");
+  const shortcutButtons = [launcherButton, switchAppButton];
   const status = document.getElementById("connectionStatus");
   const remoteView = document.getElementById("remoteView");
   const remoteImage = document.getElementById("remoteImage");
@@ -40,6 +43,19 @@
   let webRtcStarting = false;
   const pendingWebRtcFrames = new Map();
 
+  const syncShortcutButtons = () => {
+    const enabled = remoteControlEnabled && hostAllowsRemoteControl;
+    for (const shortcutButton of shortcutButtons) shortcutButton.disabled = !enabled;
+  };
+  const sendRemoteShortcut = (keys) => {
+    if (!remoteControlEnabled || !hostAllowsRemoteControl) return;
+    const pressed = [];
+    for (const key of keys) {
+      if (!sendInput({ action: "key", key, pressed: true })) break;
+      pressed.push(key);
+    }
+    for (const key of pressed.reverse()) sendInput({ action: "key", key, pressed: false });
+  };
   const setStatus = (message, state = "idle") => {
     status.textContent = message;
     status.dataset.state = state;
@@ -229,6 +245,7 @@
     remoteControlButton.disabled = true;
     remoteControlButton.setAttribute("aria-pressed", "false");
     remoteControlButton.textContent = "Control off";
+    syncShortcutButtons();
     frameState.textContent = "Waiting for host";
     setStatus(message);
   };
@@ -241,7 +258,13 @@
     remoteControlEnabled = !remoteControlEnabled;
     remoteControlButton.setAttribute("aria-pressed", String(remoteControlEnabled));
     remoteControlButton.textContent = remoteControlEnabled ? "Control on" : "Control off";
+    syncShortcutButtons();
     if (remoteControlEnabled) remoteView.focus();
+  });
+  launcherButton.addEventListener("click", () => sendRemoteShortcut(["Meta"]));
+  switchAppButton.addEventListener("click", () => {
+    const platform = navigator.userAgentData?.platform || navigator.platform || "";
+    sendRemoteShortcut(/Mac|iPhone|iPad/i.test(platform) ? ["Meta", "Tab"] : ["Alt", "Tab"]);
   });
   remoteView.addEventListener("pointermove", (event) => {
     if (!remoteControlEnabled) return;
@@ -379,6 +402,7 @@
           }
           remoteControlButton.disabled = !allowed;
           remoteControlButton.textContent = allowed ? "Control off" : "Host disabled";
+          syncShortcutButtons();
         } else if (data.type === "peer-ready") {
           setStatus("Host is online. Negotiating direct WebRTC stream…", "connected");
           frameState.textContent = "Starting direct stream";
@@ -401,6 +425,7 @@
           remoteControlButton.disabled = true;
           remoteControlButton.textContent = "Control off";
           remoteControlButton.setAttribute("aria-pressed", "false");
+          syncShortcutButtons();
           showEmptyState();
           frameState.textContent = "Host disconnected";
           if (currentFrameUrl) { URL.revokeObjectURL(currentFrameUrl); currentFrameUrl = null; }
@@ -421,7 +446,7 @@
         showEmptyState();
         exitDesktopMode();
         button.disabled = false; disconnectButton.disabled = true;
-        releaseRemoteInputs(); remoteControlEnabled = false; hostAllowsRemoteControl = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false");
+        releaseRemoteInputs(); remoteControlEnabled = false; hostAllowsRemoteControl = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false"); syncShortcutButtons();
         frameState.textContent = "Waiting for host";
         if (closeMessage) setStatus(closeMessage, "error");
         else if (event.code === 4006) setStatus("The pairing session expired. Generate a new code on the host.", "error");
