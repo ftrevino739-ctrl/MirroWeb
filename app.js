@@ -187,7 +187,7 @@
   };
   const sendInput = (payload) => {
     if (!remoteControlEnabled || !socket || socket.readyState !== WebSocket.OPEN) return false;
-    if (socket.bufferedAmount > 512 * 1024) return false;
+    if (socket.bufferedAmount > 512 * 1024 && payload.pressed !== false) return false;
     socket.send(JSON.stringify({ type: "input", payload }));
     return true;
   };
