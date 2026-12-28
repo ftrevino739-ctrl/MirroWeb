@@ -97,3 +97,8 @@ html,body{height:100%;min-height:100dvh}
   .desktop-mode .control-button,.desktop-mode .icon-button{height:28px}
   .desktop-mode .viewer-panel:fullscreen .remote-view img{max-height:calc(100dvh - 52px)}
 }
+
+/* Native desktop shortcut controls remain gated by host-approved remote control. */
+.shortcut-button{height:32px;padding:0 10px;border:1px solid rgba(197,166,108,.25);background:rgba(197,166,108,.07);color:#cdb98f;font-size:10px;font-weight:600}
+.shortcut-button:hover:not(:disabled){background:rgba(197,166,108,.15);filter:none}
+@media(max-width:620px){.viewer-actions{gap:5px}.shortcut-button{height:28px;padding:0 7px;font-size:9px}}
