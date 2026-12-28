@@ -33,6 +33,7 @@
   let lastPointerSentAt = 0;
   const pressedPointerButtons = new Set();
   const pressedRemoteKeys = new Set();
+  const pressedRemoteKeyCodes = new Map();
   let nextCloseMessage = null;
   let peerConnection = null;
   let frameChannel = null;
@@ -196,6 +197,7 @@
     for (const key of pressedRemoteKeys) sendInput({ action: "key", key, pressed: false });
     pressedPointerButtons.clear();
     pressedRemoteKeys.clear();
+    pressedRemoteKeyCodes.clear();
   };
   const pointerButtonName = (button) => ({ 0: "left", 1: "middle", 2: "right", 3: "back", 4: "forward" })[button] || null;
   const imagePoint = (clientX, clientY) => {
@@ -288,15 +290,28 @@
     if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
       if (!event.repeat) sendInput({ action: "text", value: event.key });
     } else if (specialKeys.includes(event.key) || event.key.length === 1) {
-      if (sendInput({ action: "key", key: event.key, pressed: true })) pressedRemoteKeys.add(event.key);
+      const identity = event.code || event.key;
+      if (!event.repeat && !pressedRemoteKeyCodes.has(identity)) {
+        const alreadyHeld = [...pressedRemoteKeyCodes.values()].includes(event.key);
+        if (alreadyHeld || sendInput({ action: "key", key: event.key, pressed: true })) {
+          pressedRemoteKeyCodes.set(identity, event.key);
+          if (!alreadyHeld) pressedRemoteKeys.add(event.key);
+        }
+      }
     } else return;
     event.preventDefault();
   });
   remoteView.addEventListener("keyup", (event) => {
     if (!remoteControlEnabled) return;
-    if (pressedRemoteKeys.has(event.key)) {
-      sendInput({ action: "key", key: event.key, pressed: false });
-      pressedRemoteKeys.delete(event.key);
+    const identity = event.code || event.key;
+    const heldKey = pressedRemoteKeyCodes.get(identity);
+    if (heldKey) {
+      pressedRemoteKeyCodes.delete(identity);
+      const stillHeld = [...pressedRemoteKeyCodes.values()].includes(heldKey);
+      if (!stillHeld) {
+        sendInput({ action: "key", key: heldKey, pressed: false });
+        pressedRemoteKeys.delete(heldKey);
+      }
       event.preventDefault();
     }
   });
