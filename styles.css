@@ -11,7 +11,7 @@ button,input{font:inherit}
 .connection-pill i{width:7px;height:7px;border-radius:50%;background:#77736c;box-shadow:0 0 0 3px rgba(255,255,255,.04)}
 .connection-pill[data-state=connected]{color:#d2bd91}
 .connection-pill[data-state=connected] i{background:#c5a66c;box-shadow:0 0 0 3px rgba(197,166,108,.13)}
-.workspace{width:min(1500px,100%);margin:0 auto;padding:30px;display:grid;grid-template-columns:320px minmax(0,1fr);gap:20px;flex:1;min-height:0}
+.workspace{width:100%;margin:0 auto;padding:12px;display:grid;grid-template-columns:260px minmax(0,1fr);gap:12px;flex:1;min-height:0}
 .connect-panel,.viewer-panel{border:1px solid rgba(255,255,255,.1);border-radius:19px;background:rgba(22,22,21,.76);box-shadow:0 18px 55px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.035)}
 .connect-panel{align-self:start;padding:25px}
 .eyebrow{margin:0 0 12px;color:#bda477;font-size:9px;font-weight:700;letter-spacing:.16em}
@@ -33,7 +33,7 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .lock-mark{color:#bda477;font-size:15px;line-height:1}
 .secondary{width:100%;margin-top:12px;background:rgba(255,255,255,.035);color:#d9d4ca;border-color:rgba(255,255,255,.12)}
 .secondary:hover:not(:disabled){background:rgba(255,255,255,.07);filter:none}
-.viewer-panel{display:flex;flex-direction:column;min-width:0;min-height:560px;overflow:hidden}
+.viewer-panel{display:flex;flex-direction:column;min-width:0;min-height:calc(100dvh - 88px);overflow:hidden}
 .viewer-toolbar,.viewer-footer{height:48px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.075)}
 .viewer-title,.viewer-actions{display:flex;align-items:center;gap:10px}
 .viewer-title{font-size:11px;font-weight:600;color:#d9d4ca}
@@ -43,12 +43,12 @@ button:disabled{opacity:.4;cursor:not-allowed}
 .control-button[aria-pressed=true]{border-color:rgba(197,166,108,.55);background:rgba(197,166,108,.12);color:#dfc895}
 .icon-button{width:32px;height:32px;padding:0;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.035);color:#c9c2b4;font-size:17px;font-weight:400}
 .icon-button:hover:not(:disabled){background:rgba(255,255,255,.09);filter:none}
-.remote-view{position:relative;flex:1;min-height:420px;display:grid;place-items:center;overflow:hidden;padding:18px;background:#050505}
+.remote-view{position:relative;flex:1;min-height:calc(100dvh - 168px);display:grid;place-items:center;overflow:hidden;padding:6px;background:#050505}
 .empty-state{display:flex;align-items:center;flex-direction:column;gap:9px;color:#77736c;text-align:center}
 .empty-icon{width:48px;height:48px;display:grid;place-items:center;margin-bottom:4px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:rgba(255,255,255,.035);color:#bda477;font-size:22px}
 .empty-state strong{color:#bdb7ad;font-size:12px;font-weight:550}
 .empty-state span{font-size:10px}
-.remote-view:focus{outline:none}.remote-view:focus-visible{box-shadow:inset 0 0 0 2px rgba(197,166,108,.45)}
+.remote-view{touch-action:none;cursor:default}.remote-view:focus{outline:none}.remote-view:focus-visible{box-shadow:inset 0 0 0 2px rgba(197,166,108,.45)}.remote-view:has(img:not([hidden])){cursor:default}.remote-view img{pointer-events:none}
 .remote-view img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
 .remote-view img[hidden],.empty-state[hidden]{display:none}
 .viewer-footer{height:36px;border-top:1px solid rgba(255,255,255,.06);border-bottom:0}
@@ -62,20 +62,20 @@ button:disabled{opacity:.4;cursor:not-allowed}
 
 /* Connected session: switch the entire page into a borderless desktop workspace. */
 html,body{height:100%;min-height:100dvh}
-.workspace{width:min(1920px,100%);grid-template-columns:280px minmax(0,1fr);padding:18px;gap:16px}
-.viewer-panel{min-height:calc(100dvh - 100px)}
-.remote-view{min-height:calc(100dvh - 190px)}
+.workspace{width:100%;grid-template-columns:260px minmax(0,1fr);padding:10px;gap:10px}
+.viewer-panel{min-height:calc(100dvh - 68px)}
+.remote-view{min-height:calc(100dvh - 142px)}
 .desktop-mode{overflow:hidden;background:#050505}
 .desktop-mode .app-shell{height:100dvh;min-height:0}
-.desktop-mode .topbar{height:46px;padding:0 18px;background:rgba(10,10,10,.92)}
+.desktop-mode .topbar{height:38px;padding:0 14px;background:rgba(10,10,10,.92)}
 .desktop-mode .topbar-caption{display:none}
-.desktop-mode .workspace{width:100%;height:calc(100dvh - 46px);min-height:0;padding:0;display:block}
+.desktop-mode .workspace{width:100%;height:calc(100dvh - 38px);min-height:0;padding:0;display:block}
 .desktop-mode .connect-panel{display:none}
 .desktop-mode .viewer-panel{width:100%;height:100%;min-height:0;border:0;border-radius:0;box-shadow:none;background:#050505}
-.desktop-mode .viewer-toolbar{height:44px;padding:0 14px}
-.desktop-mode .remote-view{height:calc(100% - 80px);min-height:0;padding:0}
+.desktop-mode .viewer-toolbar{height:38px;padding:0 12px}
+.desktop-mode .remote-view{height:calc(100% - 64px);min-height:0;padding:0}
 .desktop-mode .remote-view img{width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
-.desktop-mode .viewer-footer{height:36px;padding:0 14px}
+.desktop-mode .viewer-footer{height:26px;padding:0 12px}
 .desktop-mode #disconnectButton{height:30px;width:auto;margin:0;padding:0 12px;border-radius:8px;font-size:10px}
 @media(max-width:900px){.workspace{grid-template-columns:1fr}.viewer-panel{min-height:68vh}.remote-view{min-height:58vh}.desktop-mode .remote-view{min-height:0;height:calc(100% - 80px)}}
-@media(max-width:520px){.desktop-mode .topbar{height:42px;padding:0 12px}.desktop-mode .workspace{height:calc(100dvh - 42px)}.desktop-mode .viewer-toolbar{padding:0 9px}.desktop-mode .viewer-title{font-size:10px}.desktop-mode .viewer-actions{gap:6px}.desktop-mode #frameState{display:none}.desktop-mode .remote-view{padding:0}}
+@media(max-width:520px){.desktop-mode .topbar{height:36px;padding:0 10px}.desktop-mode .workspace{height:calc(100dvh - 36px)}.desktop-mode .viewer-toolbar{padding:0 9px}.desktop-mode .viewer-title{font-size:10px}.desktop-mode .viewer-actions{gap:6px}.desktop-mode #frameState{display:none}.desktop-mode .remote-view{padding:0}}
