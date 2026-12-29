@@ -1,3 +1,5 @@
+import { getPrintableText } from "./keyboard-input.mjs";
+
 (() => {
   "use strict";
   const form = document.getElementById("redeemForm");
@@ -317,8 +319,10 @@
   const specialKeys = ["Enter","Backspace","Tab","Escape","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown"," ","Meta","Control","Shift","Alt","CapsLock",...Array.from({ length: 12 }, (_, index) => `F${index + 1}`)];
   remoteView.addEventListener("keydown", (event) => {
     if (!remoteControlEnabled) return;
-    if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      if (!event.repeat) sendInput({ action: "text", value: event.key });
+    if (event.isComposing || event.key === "Dead" || event.key === "Process") return;
+    const printableText = getPrintableText(event);
+    if (printableText !== null) {
+      sendInput({ action: "text", value: printableText });
     } else if (specialKeys.includes(event.key) || event.key.length === 1) {
       const identity = event.code || event.key;
       if (!event.repeat && !pressedRemoteKeyCodes.has(identity)) {
