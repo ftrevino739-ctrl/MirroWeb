@@ -33,6 +33,7 @@
   let sessionToken = null;
   let remoteControlEnabled = false;
   let hostAllowsRemoteControl = false;
+  let hostPlatform = null;
   let lastPointerSentAt = 0;
   const pressedPointerButtons = new Set();
   const pressedRemoteKeys = new Set();
@@ -44,7 +45,16 @@
   const pendingWebRtcFrames = new Map();
 
   const syncShortcutButtons = () => {
-    const enabled = remoteControlEnabled && hostAllowsRemoteControl;
+    const supportedPlatform = ["windows", "linux", "macos"].includes(hostPlatform);
+    const enabled = remoteControlEnabled && hostAllowsRemoteControl && supportedPlatform;
+    const isMacHost = hostPlatform === "macos";
+    launcherButton.textContent = isMacHost ? "Spotlight" : "Launcher";
+    launcherButton.title = isMacHost
+      ? "Open Spotlight on the remote Mac (Command+Space)"
+      : "Open the remote application launcher (Super / Windows key)";
+    switchAppButton.title = isMacHost
+      ? "Switch between remote Mac applications (Command+Tab)"
+      : "Switch between remote applications (Alt+Tab)";
     for (const shortcutButton of shortcutButtons) shortcutButton.disabled = !enabled;
   };
   const sendRemoteShortcut = (keys) => {
@@ -261,11 +271,8 @@
     syncShortcutButtons();
     if (remoteControlEnabled) remoteView.focus();
   });
-  launcherButton.addEventListener("click", () => sendRemoteShortcut(["Meta"]));
-  switchAppButton.addEventListener("click", () => {
-    const platform = navigator.userAgentData?.platform || navigator.platform || "";
-    sendRemoteShortcut(/Mac|iPhone|iPad/i.test(platform) ? ["Meta", "Tab"] : ["Alt", "Tab"]);
-  });
+  launcherButton.addEventListener("click", () => sendRemoteShortcut(hostPlatform === "macos" ? ["Meta", " "] : ["Meta"]));
+  switchAppButton.addEventListener("click", () => sendRemoteShortcut(hostPlatform === "macos" ? ["Meta", "Tab"] : ["Alt", "Tab"]));
   remoteView.addEventListener("pointermove", (event) => {
     if (!remoteControlEnabled) return;
     const now = performance.now();
@@ -394,6 +401,8 @@
           remoteControlButton.textContent = "Waiting for host";
         } else if (data.type === "control-status") {
           const allowed = data.payload?.enabled === true;
+          const reportedPlatform = data.payload?.platform;
+          hostPlatform = ["windows", "linux", "macos"].includes(reportedPlatform) ? reportedPlatform : null;
           if (!allowed && remoteControlEnabled) releaseRemoteInputs();
           hostAllowsRemoteControl = allowed;
           if (!allowed) {
@@ -422,6 +431,7 @@
           releaseRemoteInputs();
           remoteControlEnabled = false;
           hostAllowsRemoteControl = false;
+          hostPlatform = null;
           remoteControlButton.disabled = true;
           remoteControlButton.textContent = "Control off";
           remoteControlButton.setAttribute("aria-pressed", "false");
@@ -446,7 +456,7 @@
         showEmptyState();
         exitDesktopMode();
         button.disabled = false; disconnectButton.disabled = true;
-        releaseRemoteInputs(); remoteControlEnabled = false; hostAllowsRemoteControl = false; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false"); syncShortcutButtons();
+        releaseRemoteInputs(); remoteControlEnabled = false; hostAllowsRemoteControl = false; hostPlatform = null; remoteControlButton.disabled = true; remoteControlButton.textContent = "Control off"; remoteControlButton.setAttribute("aria-pressed", "false"); syncShortcutButtons();
         frameState.textContent = "Waiting for host";
         if (closeMessage) setStatus(closeMessage, "error");
         else if (event.code === 4006) setStatus("The pairing session expired. Generate a new code on the host.", "error");
