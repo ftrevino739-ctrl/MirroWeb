@@ -373,7 +373,7 @@ fn run_pairing(
         if viewer_ready {
             let enabled = control_enabled.load(Ordering::Relaxed);
             if last_control_state != Some(enabled) {
-                let status = serde_json::json!({ "type": "control-status", "payload": { "enabled": enabled } });
+                let status = serde_json::json!({ "type": "control-status", "payload": { "enabled": enabled, "platform": std::env::consts::OS } });
                 socket.send(Message::Text(status.to_string().into()))
                     .map_err(|e| format!("Could not update viewer control status: {e}"))?;
                 last_control_state = Some(enabled);
