@@ -22,7 +22,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --check app.js
+      - run: node --input-type=module --check < app.js
+      - run: node --check keyboard-input.mjs
       - run: node --check server/server.mjs
       - run: node --check server/test/server.test.js
       - run: test -s index.html && test -s styles.css && test -s app.js
@@ -32,6 +33,8 @@ jobs:
       - name: Run signaling integration tests
         working-directory: server
         run: node --test test/server.test.js
+      - name: Run keyboard input unit tests
+        run: node --test server/test/keyboard-input.test.js
       - name: Verify hosted HTTPS and WSS pairing
         working-directory: server
         run: |
