@@ -16,7 +16,7 @@ use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Mess
 use url::Url;
 use webrtc::peer_connection::RTCIceServer;
 use crate::webrtc_bridge::WebRtcBridge;
-use xcap::Monitor;
+use crate::display::capture_primary_display;
 
 #[derive(Debug)]
 pub enum PairEvent {
@@ -53,17 +53,10 @@ pub fn pair_and_wait(
 }
 
 fn capture_jpeg() -> Result<Vec<u8>, String> {
-    let monitors = Monitor::all().map_err(|e| format!("Could not list displays: {e}"))?;
-    let monitor = monitors
-        .iter()
-        .position(|m| m.is_primary().unwrap_or(false))
-        .and_then(|index| monitors.into_iter().nth(index))
-        .or_else(|| Monitor::all().ok().and_then(|mut list| if list.is_empty() { None } else { Some(list.remove(0)) }))
-        .ok_or_else(|| "No display was detected.".to_owned())?;
-    let image = monitor.capture_image().map_err(|e| format!("Screen capture permission or capture failed: {e}"))?;
-    let (width, height) = (image.width(), image.height());
-    let rgba: ImageBuffer<Rgba<u8>, Vec<u8>> = ImageBuffer::from_raw(width, height, image.into_raw())
-        .ok_or_else(|| "Could not encode captured display pixels.".to_owned())?;
+    let frame = capture_primary_display()?;
+    let rgba: ImageBuffer<Rgba<u8>, Vec<u8>> =
+        ImageBuffer::from_raw(frame.width, frame.height, frame.rgba)
+            .ok_or_else(|| "Could not encode captured display pixels.".to_owned())?;
     let scaled = image::DynamicImage::ImageRgba8(rgba).thumbnail(1600, 900).to_rgb8();
     let mut output = Cursor::new(Vec::new());
     JpegEncoder::new_with_quality(&mut output, 58)
