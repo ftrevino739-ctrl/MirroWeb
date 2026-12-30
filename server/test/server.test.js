@@ -122,12 +122,14 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.equal(typeof pair.hostToken, "string");
     assert.equal(pair.expiresInSeconds, 300);
 
+    const pagesOrigin = "https://ftrevino739-ctrl.github.io";
     const redeemResponse = await fetch(`${baseUrl}/api/redeem`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", origin: pagesOrigin },
       body: JSON.stringify({ passcode: pair.passcode })
     });
     assert.equal(redeemResponse.status, 200);
+    assert.equal(redeemResponse.headers.get("access-control-allow-origin"), pagesOrigin);
     const viewer = await redeemResponse.json();
     assert.equal(typeof viewer.viewerToken, "string");
     assert.equal(viewer.expiresInSeconds, 3600);
@@ -136,10 +138,11 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.equal(unauthenticatedIce.status, 401);
     const [hostIceResponse, viewerIceResponse] = await Promise.all([
       fetch(`${baseUrl}/api/ice-config`, { headers: { authorization: `Bearer ${pair.hostToken}` } }),
-      fetch(`${baseUrl}/api/ice-config`, { headers: { authorization: `Bearer ${viewer.viewerToken}` } })
+      fetch(`${baseUrl}/api/ice-config`, { headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` } })
     ]);
     assert.equal(hostIceResponse.status, 200);
     assert.equal(viewerIceResponse.status, 200);
+    assert.equal(viewerIceResponse.headers.get("access-control-allow-origin"), pagesOrigin);
     const hostIce = await hostIceResponse.json();
     const viewerIce = await viewerIceResponse.json();
     assert.deepEqual(hostIce, viewerIce);
