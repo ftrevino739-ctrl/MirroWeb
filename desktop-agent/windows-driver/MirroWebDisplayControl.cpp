@@ -27,7 +27,7 @@ int wmain()
     CreationState state{};
     state.eventHandle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!state.eventHandle) {
-        std::fwprintf(stderr, L"CreateEventW failed: %lu\n", GetLastError());
+        fwprintf(stderr, L"CreateEventW failed: %lu\n", GetLastError());
         return 1;
     }
 
@@ -54,7 +54,7 @@ int wmain()
         &device);
 
     if (FAILED(createResult)) {
-        std::fwprintf(stderr, L"SwDeviceCreate failed: 0x%08X\n", createResult);
+        fwprintf(stderr, L"SwDeviceCreate failed: 0x%08X\n", createResult);
         CloseHandle(state.eventHandle);
         return 1;
     }
@@ -62,7 +62,7 @@ int wmain()
     wprintf(L"Starting MirroWeb virtual display...\n");
     const DWORD waitResult = WaitForSingleObject(state.eventHandle, 15000);
     if (waitResult != WAIT_OBJECT_0 || FAILED(state.result)) {
-        std::fwprintf(stderr, L"Windows did not create the virtual display device (wait=%lu, result=0x%08X).\n",
+        fwprintf(stderr, L"Windows did not create the virtual display device (wait=%lu, result=0x%08X).\n",
             waitResult, state.result);
         SwDeviceClose(device);
         CloseHandle(state.eventHandle);
