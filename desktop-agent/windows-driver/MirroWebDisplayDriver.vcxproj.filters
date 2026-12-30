@@ -19,6 +19,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ResourceCompile Include="MirroWebDisplayDriver.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
     <Inf Include="MirroWebDisplayDriver.inf">
       <Filter>Driver Files</Filter>
     </Inf>
