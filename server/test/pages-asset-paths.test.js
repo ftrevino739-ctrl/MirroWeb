@@ -64,3 +64,33 @@ test("all local HTML script and stylesheet assets resolve under the project Page
     assert.ok(existsSync(assetPath), `Referenced local asset does not exist: ${reference}`);
   }
 });
+
+test("browser JavaScript module imports resolve under the project Pages path", () => {
+  const appPath = resolve(repositoryRoot, "app.js");
+  const appSource = readFileSync(appPath, "utf8");
+  const importPattern = /^\\s*import\\s+.*?\\s+from\\s+["']([^"']+)["'];?/gm;
+  const imports = [...appSource.matchAll(importPattern)].map(match => match[1]);
+  assert.ok(imports.length > 0, "app.js should expose its browser module dependencies to this check");
+
+  const appUrl = new URL("app.js", pagesBase);
+  for (const specifier of imports) {
+    assert.ok(
+      specifier.startsWith("./") || specifier.startsWith("../"),
+      `Browser module imports must be relative for static GitHub Pages hosting: ${specifier}`
+    );
+    const resolvedUrl = new URL(specifier, appUrl);
+    assert.equal(resolvedUrl.origin, pagesBase.origin, `Module import must stay on the Pages origin: ${specifier}`);
+    assert.ok(
+      resolvedUrl.pathname.startsWith(pagesBase.pathname),
+      `Module import escaped the /MirroWeb/ project path: ${specifier} -> ${resolvedUrl.pathname}`
+    );
+
+    const relativePath = decodeURIComponent(resolvedUrl.pathname.slice(pagesBase.pathname.length));
+    const modulePath = resolve(repositoryRoot, relativePath);
+    assert.ok(
+      modulePath === repositoryRoot || modulePath.startsWith(repositoryRoot + sep),
+      `Module import path must stay inside the repository: ${specifier}`
+    );
+    assert.ok(existsSync(modulePath), `Imported browser module does not exist: ${specifier}`);
+  }
+});
