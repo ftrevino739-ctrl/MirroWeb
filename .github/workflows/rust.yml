@@ -63,6 +63,30 @@ jobs:
       - name: Set up MSBuild
         if: runner.os == 'Windows'
         uses: microsoft/setup-msbuild@v2
+      - name: Set up NuGet
+        if: runner.os == 'Windows'
+        uses: nuget/setup-nuget@v4
+        with:
+          nuget-version: 'latest'
+      - name: Restore pinned Windows Driver Kit packages
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          nuget restore 'desktop-agent/windows-driver/packages.config' -PackagesDirectory 'desktop-agent/windows-driver/packages' -Source 'https://api.nuget.org/v3/index.json'
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Driver Kit NuGet restore failed.' }
+          $wdkProps = 'desktop-agent/windows-driver/packages/Microsoft.Windows.WDK.x64.10.0.28000.3231/build/native/Microsoft.Windows.WDK.x64.props'
+          if (-not (Test-Path $wdkProps)) { throw 'The pinned Windows Driver Kit build props were not restored.' }
+      - name: Build MirroWeb IddCx virtual display driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $PWD 'desktop-agent/windows-driver/out/'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          msbuild 'desktop-agent/windows-driver/MirroWebDisplayDriver.vcxproj' /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$output"
+          if ($LASTEXITCODE -ne 0) { throw 'MirroWeb IddCx virtual display driver build failed.' }
+          if (-not (Test-Path (Join-Path $output 'MirroWebDisplayDriver.dll'))) { throw 'The MirroWeb IddCx driver DLL was not produced.' }
       - name: Build MirroWeb virtual display controller
         if: runner.os == 'Windows'
         shell: pwsh
