@@ -92,7 +92,8 @@ jobs:
           $env:PATH = "$stampInfDirectory;$env:PATH"
           Write-Host "Using WDK StampInf from $stampInfDirectory"
 
-          msbuild 'desktop-agent/windows-driver/MirroWebDisplayDriver.vcxproj' /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$output" "/p:StampInfToolPath=$stampInfDirectory"
+          # Compile/package validation only. No test or production certificate is created or trusted in CI.
+          msbuild 'desktop-agent/windows-driver/MirroWebDisplayDriver.vcxproj' /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off "/p:OutDir=$output" "/p:StampInfToolPath=$stampInfDirectory"
           if ($LASTEXITCODE -ne 0) { throw 'MirroWeb IddCx virtual display driver build failed.' }
           if (-not (Test-Path (Join-Path $output 'MirroWebDisplayDriver.dll'))) { throw 'The MirroWeb IddCx driver DLL was not produced.' }
       - name: Build MirroWeb virtual display controller
