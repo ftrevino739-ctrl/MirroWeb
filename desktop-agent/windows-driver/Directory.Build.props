@@ -12,4 +12,12 @@
   <Import
     Project="$(MirroWebDriverPackages)Microsoft.Windows.SDK.CPP.10.0.28000.3231\build\native\Microsoft.Windows.SDK.cpp.props"
     Condition="'$(MSBuildProjectName)' == 'MirroWebDisplayDriver' and Exists('$(MirroWebDriverPackages)Microsoft.Windows.SDK.CPP.10.0.28000.3231\build\native\Microsoft.Windows.SDK.cpp.props')" />
+
+  <!-- NuGet WDK props omit trailing separators expected by the WDK tool targets. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'MirroWebDisplayDriver' and '$(WDK_NuGet)' == 'true'">
+    <WDKContentRoot>$([MSBuild]::EnsureTrailingSlash('$(WDKContentRoot)'))</WDKContentRoot>
+    <WindowsSdkDir>$([MSBuild]::EnsureTrailingSlash('$(WindowsSdkDir)'))</WindowsSdkDir>
+    <WindowsSdkDir_10>$([MSBuild]::EnsureTrailingSlash('$(WindowsSdkDir_10)'))</WindowsSdkDir_10>
+    <UCRTContentRoot>$([MSBuild]::EnsureTrailingSlash('$(UCRTContentRoot)'))</UCRTContentRoot>
+  </PropertyGroup>
 </Project>
