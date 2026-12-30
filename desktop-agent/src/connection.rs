@@ -313,7 +313,8 @@ fn run_pairing(
     let worker_active = stream_active.clone();
     let (frame_tx, frame_rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        let frame_interval = Duration::from_millis(120);
+        // Start with a 30 FPS capture target. Actual delivery remains bounded by capture, encode and network time.
+        let frame_interval = Duration::from_millis(33);
         let mut next_capture = Instant::now();
         while !worker_stop.load(Ordering::Relaxed) {
             if !worker_active.load(Ordering::Relaxed) {
