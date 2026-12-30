@@ -49,18 +49,18 @@ jobs:
             throw new Error(`Published GitHub Pages returned HTTP ${pageResponse.status}.`);
           }
           const html = await pageResponse.text();
-          if (!/<html\\b/i.test(html) || !/<title>MirroWeb<\\/title>/i.test(html)) {
+          if (!/<html\b/i.test(html) || !/<title>MirroWeb<\/title>/i.test(html)) {
             throw new Error("Published GitHub Pages did not return the expected MirroWeb HTML document.");
           }
 
           const assets = [];
-          for (const tagMatch of html.matchAll(/<(script|link)\\b[^>]*>/gi)) {
+          for (const tagMatch of html.matchAll(/<(script|link)\b[^>]*>/gi)) {
             const tag = tagMatch[0];
             const kind = tagMatch[1].toLowerCase();
-            const match = tag.match(/\\b(?:src|href)\\s*=\\s*["']([^"']+)["']/i);
+            const match = tag.match(/\b(?:src|href)\s*=\s*["']([^"']+)["']/i);
             if (!match) continue;
-            if (kind === "link" && !/\\brel=["']stylesheet["']/i.test(tag)) continue;
-            if (/^(?:[a-z][a-z0-9+.-]*:)?\\/\\//i.test(match[1])) continue;
+            if (kind === "link" && !/\brel=["']stylesheet["']/i.test(tag)) continue;
+            if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(match[1])) continue;
             assets.push({ kind, reference: match[1] });
           }
           if (!assets.length) throw new Error("Published MirroWeb HTML did not reference local CSS or JavaScript assets.");
