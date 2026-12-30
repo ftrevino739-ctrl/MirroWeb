@@ -16,8 +16,8 @@ DriverVer= ; TODO: set DriverVer in stampinf property pages
 %ManufacturerName%=Standard,NT$ARCH$.10.0...22000
 
 [Standard.NT$ARCH$.10.0...22000]
-%DeviceName%=MirroWebDevice_Install, Root\MirroWebDisplayDriver ; TODO: edit hw-id, this hardware id is used by Visual Studio remote debugging
-%DeviceName%=MirroWebDevice_Install, MirroWebDisplayDriver      ; TODO: edit hw-id, this hardware if is used by the IddSampleApp.exe
+%DeviceName%=MirroWebDevice_Install, Root\MirroWebDisplayDriver ; Stable MirroWeb software-device hardware ID
+%DeviceName%=MirroWebDevice_Install, MirroWebDisplayDriver      ; Stable MirroWeb software-device hardware ID
 
 [SourceDisksFiles]
 MirroWebDisplayDriver.dll=1
@@ -35,11 +35,11 @@ CopyFiles=UMDriverCopy
 [MirroWebDevice_Install.NT.hw]
 Include=WUDFRD.inf
 Needs=WUDFRD.NT.HW
-AddReg = MyDevice_HardwareDeviceSettings
+AddReg = MirroWeb_HardwareDeviceSettings
 
-[MyDevice_HardwareDeviceSettings]
+[MirroWeb_HardwareDeviceSettings]
 HKR,, "UpperFilters",  %REG_MULTI_SZ%, "IndirectKmd"
-HKR, "WUDF", "DeviceGroupId", %REG_SZ%, "MirroWebDisplayDriverGroup" ; TODO: edit driver group name, see README.md for more info
+HKR, "WUDF", "DeviceGroupId", %REG_SZ%, "MirroWebDisplayDriverGroup" ; Dedicated UMDF host process for isolation
 
 [MirroWebDevice_Install.NT.Services]
 Include=WUDFRD.inf
