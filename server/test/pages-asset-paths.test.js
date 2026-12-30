@@ -68,7 +68,7 @@ test("all local HTML script and stylesheet assets resolve under the project Page
 test("browser JavaScript module imports resolve under the project Pages path", () => {
   const appPath = resolve(repositoryRoot, "app.js");
   const appSource = readFileSync(appPath, "utf8");
-  const importPattern = /^\\s*import\\s+.*?\\s+from\\s+["']([^"']+)["'];?/gm;
+  const importPattern = /^\s*import\\s+.*?\\s+from\\s+["']([^"']+)["'];?/gm;
   const imports = [...appSource.matchAll(importPattern)].map(match => match[1]);
   assert.ok(imports.length > 0, "app.js should expose its browser module dependencies to this check");
 
