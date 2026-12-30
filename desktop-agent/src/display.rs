@@ -1,7 +1,7 @@
 use xcap::Monitor;
 
 /// The EDID/friendly name that the MirroWeb IddCx driver must expose to Windows.
-pub const MIRROWEB_DISPLAY_NAME: &str = "MirroWeb Virtual Display";
+pub const MIRROWEB_DISPLAY_NAME: &str = "MirroWeb";
 
 /// A frame captured from one display exposed by the host operating system.
 pub struct CapturedDisplay {
@@ -75,7 +75,7 @@ impl DisplayBackend for SystemDisplayBackend {
 }
 
 pub fn is_mirroweb_display_name(name: &str) -> bool {
-    name.trim().eq_ignore_ascii_case(MIRROWEB_DISPLAY_NAME)
+    name.to_ascii_lowercase().contains(&MIRROWEB_DISPLAY_NAME.to_ascii_lowercase())
 }
 
 pub fn capture_target_display() -> Result<CapturedDisplay, String> {
@@ -93,7 +93,7 @@ mod tests {
             Ok(CapturedDisplay {
                 width: 2,
                 height: 2,
-                name: "MirroWeb Virtual Display".to_owned(),
+                name: "MirroWeb".to_owned(),
                 rgba: vec![0; 2 * 2 * 4],
             })
         }
@@ -101,10 +101,10 @@ mod tests {
 
     #[test]
     fn only_the_named_virtual_monitor_is_selected() {
-        assert!(is_mirroweb_display_name("MirroWeb Virtual Display"));
-        assert!(is_mirroweb_display_name(" mirroweb virtual display "));
+        assert!(is_mirroweb_display_name("MirroWeb"));
+        assert!(is_mirroweb_display_name("MirroWeb (Virtual Display)"));
         assert!(!is_mirroweb_display_name("Primary Display"));
-        assert!(!is_mirroweb_display_name("MirroWeb"));
+        assert!(!is_mirroweb_display_name("Virtual Display"));
     }
 
     #[test]
@@ -112,6 +112,6 @@ mod tests {
         let frame = TestDisplayBackend.capture_target().expect("test frame");
         assert_eq!((frame.width, frame.height), (2, 2));
         assert_eq!(frame.rgba.len(), (frame.width * frame.height * 4) as usize);
-        assert_eq!(frame.name, "MirroWeb Virtual Display");
+        assert_eq!(frame.name, "MirroWeb");
     }
 }
