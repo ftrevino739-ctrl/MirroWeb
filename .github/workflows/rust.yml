@@ -52,6 +52,19 @@ jobs:
       - name: Build host
         working-directory: desktop-agent
         run: cargo build --release
+      - name: Set up MSBuild
+        if: runner.os == 'Windows'
+        uses: microsoft/setup-msbuild@v2
+      - name: Build MirroWeb virtual display controller
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $PWD 'desktop-agent/windows-driver/out/'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          msbuild 'desktop-agent/windows-driver/MirroWebDisplayControl.vcxproj' /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$output"
+          if ($LASTEXITCODE -ne 0) { throw 'MirroWeb virtual display controller build failed.' }
+          if (-not (Test-Path (Join-Path $output 'MirroWebDisplayControl.exe'))) { throw 'The display controller executable was not produced.' }
       - name: Upload host executable
         uses: actions/upload-artifact@v4
         with:
