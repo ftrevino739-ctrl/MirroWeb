@@ -105,8 +105,11 @@ jobs:
             headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` },
             signal: AbortSignal.timeout(10000)
           });
-          if (!iceResponse.ok || iceResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
-            throw new Error("GitHub Pages origin could not fetch the authenticated ICE configuration.");
+          if (!iceResponse.ok) {
+            throw new Error(`Authenticated ICE configuration returned HTTP ${iceResponse.status}; the live Render backend does not yet expose the viewer ICE endpoint.`);
+          }
+          if (iceResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
+            throw new Error("GitHub Pages origin is missing from the authenticated ICE response CORS headers.");
           }
           const iceConfig = await iceResponse.json();
           if (!Array.isArray(iceConfig.iceServers) || !iceConfig.iceServers.length) {
