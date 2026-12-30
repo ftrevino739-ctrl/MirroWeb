@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod connection;
+mod display;
 mod webrtc_bridge;
 mod video_encoder;
 
@@ -101,29 +102,8 @@ fn validate_signaling_url(value: &str) -> Result<(), String> {
 type CaptureResult = Result<(u32, u32, String, Vec<u8>), String>;
 
 fn capture_screen_data() -> CaptureResult {
-    let monitors =
-        xcap::Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
-    let primary_index = monitors
-        .iter()
-        .position(|monitor| monitor.is_primary().unwrap_or(false));
-    let monitor = match primary_index {
-        Some(index) => monitors.into_iter().nth(index),
-        None => monitors.into_iter().next(),
-    }
-    .ok_or_else(|| "No display was detected.".to_owned())?;
-    let display_name = monitor
-        .friendly_name()
-        .unwrap_or_else(|_| "Primary display".to_owned());
-    let image = monitor
-        .capture_image()
-        .map_err(|error| format!("Screen capture failed: {error}"))?;
-
-    Ok((
-        image.width(),
-        image.height(),
-        display_name,
-        image.as_raw().clone(),
-    ))
+    let frame = display::capture_primary_display()?;
+    Ok((frame.width, frame.height, frame.name, frame.rgba))
 }
 
 struct MirroWebHost {
