@@ -183,10 +183,12 @@ jobs:
             const viewerReady = waitForJsonMessage(viewerSocket, "viewer authentication", message => message.type === "ready");
             const viewerPeerReady = waitForJsonMessage(viewerSocket, "viewer peer-ready notice", message => message.type === "peer-ready");
             viewerSocket.send(JSON.stringify({ type: "auth", role: "viewer", token: viewer.viewerToken }));
-            const [, viewerMessage] = await Promise.all([hostPeerReady, viewerReady, viewerPeerReady]).then(values => [values[0], values[1]]);
-            if (viewerMessage.role !== "viewer") throw new Error("Hosted WSS viewer authentication returned an unexpected response.");
+            const [hostPeerMessage, viewerMessage, viewerPeerMessage] = await Promise.all([hostPeerReady, viewerReady, viewerPeerReady]);
+            if (hostPeerMessage.type !== "peer-ready" || viewerPeerMessage.type !== "peer-ready" || viewerMessage.role !== "viewer") {
+              throw new Error("Hosted WSS peer readiness or viewer authentication returned an unexpected response.");
+            }
 
-            const expectedFrame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+            const probeFrame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
             const receivedFrame = new Promise((resolve, reject) => {
               const timer = setTimeout(() => {
                 viewerSocket.off("message", onFrame);
@@ -200,10 +202,10 @@ jobs:
               };
               viewerSocket.on("message", onFrame);
             });
-            hostSocket.send(expectedFrame, { binary: true });
+            hostSocket.send(probeFrame, { binary: true });
             const actualFrame = await receivedFrame;
-            if (!actualFrame.equals(expectedFrame)) throw new Error("The hosted signaling relay changed the binary screen frame.");
-            console.log("GitHub Pages-origin viewer authenticated; host peer-ready and binary screen-frame relay passed.");
+            if (!actualFrame.equals(probeFrame)) throw new Error("The hosted signaling relay changed the binary probe frame.");
+            console.log("GitHub Pages-origin viewer authenticated; host peer-ready and binary frame relay probe passed.");
           } finally {
             hostSocket.terminate();
             viewerSocket.terminate();
