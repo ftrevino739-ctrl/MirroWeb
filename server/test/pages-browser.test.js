@@ -178,6 +178,7 @@ test("viewer translates browser pointer, keyboard and wheel events into host inp
         static CLOSED = 3;
         constructor() {
           super();
+          window.__mirrowebSocket = this;
           this.readyState = MockWebSocket.CONNECTING;
           this.bufferedAmount = 0;
           setTimeout(() => {
@@ -255,6 +256,42 @@ test("viewer translates browser pointer, keyboard and wheel events into host inp
       "modifier keydown should be sent to the host");
     assert.ok(messages.some(message => message.action === "key" && message.key === "Shift" && message.pressed === false),
       "modifier keyup should release the host key");
+
+    await page.locator("#launcherButton").click();
+    await page.locator("#switchAppButton").click();
+    let shortcutMessages = await page.evaluate(() => window.__mirrowebSocketMessages.filter(message => message.type === "input").map(message => message.payload));
+    assert.ok(shortcutMessages.some(message => message.action === "key" && message.key === "Meta" && message.pressed === true),
+      "Linux launcher shortcut should press Super/Meta");
+    assert.ok(shortcutMessages.some(message => message.action === "key" && message.key === "Alt" && message.pressed === true),
+      "Linux application switching should press Alt");
+    assert.ok(shortcutMessages.some(message => message.action === "key" && message.key === "Tab" && message.pressed === true),
+      "Linux application switching should press Tab");
+
+    await page.evaluate(() => {
+      window.__mirrowebSocket.dispatchEvent(new MessageEvent("message", {
+        data: JSON.stringify({ type: "control-status", payload: { enabled: true, platform: "macos" } })
+      }));
+    });
+    assert.equal(await page.locator("#launcherButton").textContent(), "Spotlight");
+    await page.locator("#launcherButton").click();
+    shortcutMessages = await page.evaluate(() => window.__mirrowebSocketMessages.filter(message => message.type === "input").map(message => message.payload));
+    assert.ok(shortcutMessages.some(message => message.action === "key" && message.key === " " && message.pressed === true),
+      "macOS launcher shortcut should use Command+Space");
+    assert.ok(shortcutMessages.some(message => message.action === "key" && message.key === "Meta" && message.pressed === true),
+      "macOS launcher shortcut should use Command/Meta");
+
+    await page.keyboard.down("Shift");
+    await page.evaluate(() => {
+      window.__mirrowebSocket.dispatchEvent(new MessageEvent("message", {
+        data: JSON.stringify({ type: "control-status", payload: { enabled: false, platform: "macos" } })
+      }));
+    });
+    assert.equal(await page.locator("#remoteControlButton").isDisabled(), true,
+      "revoking host consent should disable remote control immediately");
+    shortcutMessages = await page.evaluate(() => window.__mirrowebSocketMessages.filter(message => message.type === "input").map(message => message.payload));
+    assert.ok(shortcutMessages.some(message => message.action === "key" && message.key === "Shift" && message.pressed === false),
+      "revoking host consent should release every held modifier key");
+    await page.keyboard.up("Shift");
   } finally {
     await browser.close();
     await new Promise(resolveClose => preview.server.close(resolveClose));
