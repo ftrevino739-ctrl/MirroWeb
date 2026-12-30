@@ -1,0 +1,72 @@
+;
+; MirroWebDisplayDriver.inf
+;
+
+[Version]
+PnpLockDown=1
+Signature="$Windows NT$"
+ClassGUID = {4D36E968-E325-11CE-BFC1-08002BE10318}
+Class = Display
+ClassVer = 2.0
+Provider=%ManufacturerName%
+CatalogFile=MirroWebDisplayDriver.cat
+DriverVer= ; TODO: set DriverVer in stampinf property pages
+
+[Manufacturer]
+%ManufacturerName%=Standard,NT$ARCH$.10.0...22000
+
+[Standard.NT$ARCH$.10.0...22000]
+%DeviceName%=MirroWebDevice_Install, Root\MirroWebDisplayDriver ; TODO: edit hw-id, this hardware id is used by Visual Studio remote debugging
+%DeviceName%=MirroWebDevice_Install, MirroWebDisplayDriver      ; TODO: edit hw-id, this hardware if is used by the IddSampleApp.exe
+
+[SourceDisksFiles]
+MirroWebDisplayDriver.dll=1
+
+[SourceDisksNames]
+1 = %DiskName%
+
+; =================== UMDF Device ==================================
+
+[MirroWebDevice_Install.NT]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT
+CopyFiles=UMDriverCopy
+
+[MirroWebDevice_Install.NT.hw]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT.HW
+AddReg = MyDevice_HardwareDeviceSettings
+
+[MyDevice_HardwareDeviceSettings]
+HKR,, "UpperFilters",  %REG_MULTI_SZ%, "IndirectKmd"
+HKR, "WUDF", "DeviceGroupId", %REG_SZ%, "MirroWebDisplayDriverGroup" ; TODO: edit driver group name, see README.md for more info
+
+[MirroWebDevice_Install.NT.Services]
+Include=WUDFRD.inf
+Needs=WUDFRD.NT.Services
+
+[MirroWebDevice_Install.NT.Wdf]
+UmdfService=MirroWebDisplayDriver,MirroWebDisplayDriver_Install
+UmdfServiceOrder=MirroWebDisplayDriver
+UmdfKernelModeClientPolicy = AllowKernelModeClients
+
+[MirroWebDisplayDriver_Install]
+UmdfLibraryVersion=$UMDFVERSION$
+ServiceBinary=%12%\UMDF\MirroWebDisplayDriver.dll
+UmdfExtensions = IddCx0102
+
+[DestinationDirs]
+UMDriverCopy=12,UMDF ; copy to drivers\umdf
+
+[UMDriverCopy]
+MirroWebDisplayDriver.dll
+
+; =================== Generic ==================================
+
+[Strings]
+ManufacturerName="MirroWeb" ; TODO: Replace with your manufacturer name
+DiskName = "MirroWebDisplayDriver Installation Disk" ; TODO: Replace with driver disk name
+DeviceName="MirroWeb Virtual Display" ; TODO: Replace with correct device name
+
+REG_MULTI_SZ  = 0x00010000
+REG_SZ        = 0x00000000
