@@ -1,0 +1,83 @@
+#include <windows.h>
+#include <swdevice.h>
+#include <conio.h>
+#include <cstdio>
+
+struct CreationState {
+    HANDLE eventHandle;
+    HRESULT result;
+};
+
+static VOID WINAPI OnDeviceCreated(
+    HSWDEVICE,
+    HRESULT result,
+    PVOID context,
+    PCWSTR instanceId)
+{
+    auto* state = static_cast<CreationState*>(context);
+    state->result = result;
+    if (SUCCEEDED(result) && instanceId) {
+        wprintf(L"MirroWeb virtual display device: %ls\n", instanceId);
+    }
+    SetEvent(state->eventHandle);
+}
+
+int wmain()
+{
+    CreationState state{};
+    state.eventHandle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (!state.eventHandle) {
+        std::fwprintf(stderr, L"CreateEventW failed: %lu\n", GetLastError());
+        return 1;
+    }
+
+    SW_DEVICE_CREATE_INFO createInfo{};
+    createInfo.cbSize = sizeof(createInfo);
+    createInfo.pszInstanceId = L"MirroWebDisplayDriver";
+    createInfo.pszzHardwareIds = L"MirroWebDisplayDriver\0\0";
+    createInfo.pszzCompatibleIds = L"MirroWebDisplayDriver\0\0";
+    createInfo.pszDeviceDescription = L"MirroWeb Virtual Display";
+    createInfo.CapabilityFlags =
+        SWDeviceCapabilitiesRemovable |
+        SWDeviceCapabilitiesSilentInstall |
+        SWDeviceCapabilitiesDriverRequired;
+
+    HSWDEVICE device = nullptr;
+    const HRESULT createResult = SwDeviceCreate(
+        L"MirroWebDisplayDriver",
+        L"HTREE\\ROOT\\0",
+        &createInfo,
+        0,
+        nullptr,
+        OnDeviceCreated,
+        &state,
+        &device);
+
+    if (FAILED(createResult)) {
+        std::fwprintf(stderr, L"SwDeviceCreate failed: 0x%08X\n", createResult);
+        CloseHandle(state.eventHandle);
+        return 1;
+    }
+
+    wprintf(L"Starting MirroWeb virtual display...\n");
+    const DWORD waitResult = WaitForSingleObject(state.eventHandle, 15000);
+    if (waitResult != WAIT_OBJECT_0 || FAILED(state.result)) {
+        std::fwprintf(stderr, L"Windows did not create the virtual display device (wait=%lu, result=0x%08X).\n",
+            waitResult, state.result);
+        SwDeviceClose(device);
+        CloseHandle(state.eventHandle);
+        return 1;
+    }
+
+    wprintf(L"Device created. The display driver must be installed and signed for Windows to enumerate the monitor.\n");
+    wprintf(L"Press Q to disconnect the virtual display.\n");
+    int key = 0;
+    do {
+        key = _getch();
+    } while (key != 'q' && key != 'Q');
+
+    SwDeviceClose(device);
+    CloseHandle(state.eventHandle);
+    wprintf(L"MirroWeb virtual display disconnected.\n");
+    return 0;
+}
