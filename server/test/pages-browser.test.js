@@ -163,3 +163,100 @@ test("PR branch preview renders and accepts formatted pairing-code paste on iPad
     await new Promise(resolveClose => preview.server.close(resolveClose));
   }
 });
+
+test("viewer translates browser pointer, keyboard and wheel events into host input messages", { timeout: 30000 }, async () => {
+  const preview = await startProjectPreview();
+  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+    await page.addInitScript(() => {
+      window.__mirrowebSocketMessages = [];
+      class MockWebSocket extends EventTarget {
+        static CONNECTING = 0;
+        static OPEN = 1;
+        static CLOSING = 2;
+        static CLOSED = 3;
+        constructor() {
+          super();
+          this.readyState = MockWebSocket.CONNECTING;
+          this.bufferedAmount = 0;
+          setTimeout(() => {
+            this.readyState = MockWebSocket.OPEN;
+            this.dispatchEvent(new Event("open"));
+          }, 0);
+        }
+        send(raw) {
+          const message = JSON.parse(raw);
+          window.__mirrowebSocketMessages.push(message);
+          if (message.type === "auth") {
+            queueMicrotask(() => {
+              this.dispatchEvent(new MessageEvent("message", {
+                data: JSON.stringify({ type: "ready", role: "viewer", sessionId: "browser-test" })
+              }));
+              this.dispatchEvent(new MessageEvent("message", {
+                data: JSON.stringify({ type: "control-status", payload: { enabled: true, platform: "linux" } })
+              }));
+            });
+          }
+        }
+        close() {
+          this.readyState = MockWebSocket.CLOSED;
+          this.dispatchEvent(new CloseEvent("close", { code: 1000 }));
+        }
+      }
+      window.WebSocket = MockWebSocket;
+    });
+    await page.route("https://mirroweb.onrender.com/api/redeem", route => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ viewerToken: "browser-test-token" })
+    }));
+
+    await page.goto(preview.url, { waitUntil: "networkidle" });
+    await page.locator("#passcode").fill("AB12CD34");
+    await page.locator("#redeemButton").click();
+    await page.waitForFunction(() => document.querySelector("#connectionPill")?.dataset.state === "connected");
+    await page.waitForFunction(() => document.querySelector("#remoteControlButton")?.disabled === false);
+
+    await page.evaluate(() => {
+      const image = document.querySelector("#remoteImage");
+      image.src = "data:image/svg+xml," + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="black"/></svg>'
+      );
+      image.hidden = false;
+      document.querySelector(".empty-state").hidden = true;
+    });
+    await page.waitForFunction(() => document.querySelector("#remoteImage")?.naturalWidth === 640);
+
+    await page.locator("#remoteControlButton").click();
+    const imageBounds = await page.locator("#remoteImage").boundingBox();
+    assert.ok(imageBounds && imageBounds.width > 0 && imageBounds.height > 0);
+    await page.mouse.click(imageBounds.x + imageBounds.width / 2, imageBounds.y + imageBounds.height / 2);
+    await page.locator("#remoteView").evaluate(element => {
+      element.dispatchEvent(new WheelEvent("wheel", { deltaY: 160, bubbles: true, cancelable: true }));
+    });
+    await page.locator("#remoteView").focus();
+    await page.keyboard.press("a");
+    await page.keyboard.down("Shift");
+    await page.keyboard.up("Shift");
+
+    const messages = await page.evaluate(() => window.__mirrowebSocketMessages.filter(message => message.type === "input").map(message => message.payload));
+    assert.ok(messages.some(message => message.action === "move" && Math.abs(message.x - 0.5) < 0.03 && Math.abs(message.y - 0.5) < 0.03),
+      "a center click should become normalized host pointer coordinates");
+    assert.ok(messages.some(message => message.action === "button" && message.button === "left" && message.pressed === true),
+      "pointer down should press the host left mouse button");
+    assert.ok(messages.some(message => message.action === "button" && message.button === "left" && message.pressed === false),
+      "pointer up should release the host left mouse button");
+    assert.ok(messages.some(message => message.action === "scroll" && message.deltaY === 2),
+      "wheel input should be normalized into a host scroll message");
+    assert.ok(messages.some(message => message.action === "text" && message.value === "a"),
+      "printable keyboard input should be sent as text");
+    assert.ok(messages.some(message => message.action === "key" && message.key === "Shift" && message.pressed === true),
+      "modifier keydown should be sent to the host");
+    assert.ok(messages.some(message => message.action === "key" && message.key === "Shift" && message.pressed === false),
+      "modifier keyup should release the host key");
+  } finally {
+    await browser.close();
+    await new Promise(resolveClose => preview.server.close(resolveClose));
+  }
+});
