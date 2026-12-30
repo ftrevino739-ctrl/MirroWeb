@@ -163,7 +163,7 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.equal(replay.status, 404);
 
     const host = new WebSocket(wsUrl);
-    const browser = new WebSocket(wsUrl);
+    const browser = new WebSocket(wsUrl, { headers: { Origin: pagesOrigin } });
     await Promise.all([withTimeout(once(host, "open"), "host websocket open"), withTimeout(once(browser, "open"), "viewer websocket open")]);
 
     const hostReady = once(host, "message");
