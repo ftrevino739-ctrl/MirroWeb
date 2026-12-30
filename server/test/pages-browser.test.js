@@ -32,7 +32,7 @@ test("published GitHub Pages UI works on desktop and iPad-sized viewports", { ti
 
     const passcode = page.locator("#passcode");
     await passcode.fill("ab12cd34");
-    assert.equal(await passcode.inputValue(), "AB12CD34", "pairing code input should normalize case and remove separators");
+    assert.equal(await passcode.inputValue(), "AB12CD34", "pairing code input should normalize letters to uppercase");
 
     await passcode.fill("INVALID1");
     await page.locator("#redeemButton").click();
