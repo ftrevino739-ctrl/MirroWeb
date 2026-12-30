@@ -102,7 +102,7 @@ fn validate_signaling_url(value: &str) -> Result<(), String> {
 type CaptureResult = Result<(u32, u32, String, Vec<u8>), String>;
 
 fn capture_screen_data() -> CaptureResult {
-    let frame = display::capture_primary_display()?;
+    let frame = display::capture_target_display()?;
     Ok((frame.width, frame.height, frame.name, frame.rgba))
 }
 
