@@ -27,6 +27,7 @@
   </ItemGroup>
   <ItemGroup>
     <Inf Include="MirroWebDisplayDriver.inf" />
+    <ResourceCompile Include="MirroWebDisplayDriver.rc" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <ProjectGuid>{D2F4E190-9D15-47BA-96E0-7A25C43A6B10}</ProjectGuid>
