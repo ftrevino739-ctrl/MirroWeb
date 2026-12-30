@@ -62,6 +62,23 @@ jobs:
           }
           if (!healthy) throw new Error("Hosted MirroWeb signaling health check did not pass.");
 
+          const pagesOrigin = "https://ftrevino739-ctrl.github.io";
+          const pagesPreflight = await fetch(`${base}/api/redeem`, {
+            method: "OPTIONS",
+            headers: {
+              origin: pagesOrigin,
+              "access-control-request-method": "POST",
+              "access-control-request-headers": "content-type"
+            },
+            signal: AbortSignal.timeout(10000)
+          });
+          if (pagesPreflight.status !== 204 ||
+              pagesPreflight.headers.get("access-control-allow-origin") !== pagesOrigin ||
+              !pagesPreflight.headers.get("access-control-allow-methods")?.split(",").map(value => value.trim()).includes("POST") ||
+              !pagesPreflight.headers.get("access-control-allow-headers")?.split(",").map(value => value.trim()).includes("content-type")) {
+            throw new Error("Hosted signaling CORS does not allow the GitHub Pages viewer origin.");
+          }
+
           const pairResponse = await fetch(`${base}/api/pair`, {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -71,7 +88,9 @@ jobs:
           if (pairResponse.status !== 201) throw new Error(`Pair endpoint returned HTTP ${pairResponse.status}`);
           const pair = await pairResponse.json();
 
-          const socket = new WebSocket("wss://mirroweb.onrender.com/ws");
+          const socket = new WebSocket("wss://mirroweb.onrender.com/ws", {
+            headers: { Origin: pagesOrigin }
+          });
           try {
             await Promise.race([
               once(socket, "open"),
