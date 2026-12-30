@@ -63,6 +63,8 @@ jobs:
       - name: Set up MSBuild
         if: runner.os == 'Windows'
         uses: microsoft/setup-msbuild@v2
+        with:
+          msbuild-architecture: x64
       - name: Set up NuGet
         if: runner.os == 'Windows'
         uses: nuget/setup-nuget@v4
