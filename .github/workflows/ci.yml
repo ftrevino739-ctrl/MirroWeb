@@ -166,6 +166,7 @@ jobs:
             if (message.type !== "ready" || message.role !== "viewer") {
               throw new Error("Hosted WSS viewer authentication returned an unexpected response.");
             }
+            console.log("GitHub Pages-origin viewer WebSocket upgrade and token authentication passed.");
           } finally {
             socket.terminate();
           }
