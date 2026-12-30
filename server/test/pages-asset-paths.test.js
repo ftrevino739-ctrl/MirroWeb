@@ -96,14 +96,14 @@ test("browser JavaScript module imports resolve under the project Pages path", (
 });
 
 test("formatted pairing codes can be pasted before the host normalizes them", () => {
-  const passcodeTag = [...html.matchAll(/<input\\b[^>]*>/gi)]
+  const passcodeTag = [...html.matchAll(/<input\b[^>]*>/gi)]
     .map(match => match[0])
-    .find(tag => /\\bid=["']passcode["']/i.test(tag));
+    .find(tag => /\bid=["']passcode["']/i.test(tag));
   assert.ok(passcodeTag, "the pairing code input must exist");
-  const maxLength = Number(passcodeTag.match(/\\bmaxlength=["'](\\d+)["']/i)?.[1] || 0);
+  const maxLength = Number(passcodeTag.match(/\bmaxlength=["'](\d+)["']/i)?.[1] || 0);
   assert.ok(maxLength >= 10, "the HTML maxlength must allow separators in a pasted 8-character pairing code");
 
   const appSource = readFileSync(resolve(repositoryRoot, "app.js"), "utf8");
-  assert.match(appSource, /\\.replace\\(\\s*\\/\\[\\^A-Z0-9\\]\\/g/, "the input handler must remove separators");
-  assert.match(appSource, /\\.slice\\(0,\\s*8\\)/, "the input handler must still cap the normalized code at eight characters");
+  assert.match(appSource, /\.replace\(\s*\/\[\^A-Z0-9\]\/g/, "the input handler must remove separators");
+  assert.match(appSource, /\.slice\(0,\s*8\)/, "the input handler must still cap the normalized code at eight characters");
 });
