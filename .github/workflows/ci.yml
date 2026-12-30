@@ -68,14 +68,15 @@ jobs:
             headers: {
               origin: pagesOrigin,
               "access-control-request-method": "POST",
-              "access-control-request-headers": "content-type"
+              "access-control-request-headers": "content-type,authorization"
             },
             signal: AbortSignal.timeout(10000)
           });
           if (pagesPreflight.status !== 204 ||
               pagesPreflight.headers.get("access-control-allow-origin") !== pagesOrigin ||
               !pagesPreflight.headers.get("access-control-allow-methods")?.split(",").map(value => value.trim()).includes("POST") ||
-              !pagesPreflight.headers.get("access-control-allow-headers")?.split(",").map(value => value.trim()).includes("content-type")) {
+              !pagesPreflight.headers.get("access-control-allow-headers")?.split(",").map(value => value.trim()).includes("content-type") ||
+              !pagesPreflight.headers.get("access-control-allow-headers")?.split(",").map(value => value.trim()).includes("authorization")) {
             throw new Error("Hosted signaling CORS does not allow the GitHub Pages viewer origin.");
           }
 
@@ -88,6 +89,30 @@ jobs:
           if (pairResponse.status !== 201) throw new Error(`Pair endpoint returned HTTP ${pairResponse.status}`);
           const pair = await pairResponse.json();
 
+          const redeemResponse = await fetch(`${base}/api/redeem`, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: pagesOrigin },
+            body: JSON.stringify({ passcode: pair.passcode }),
+            signal: AbortSignal.timeout(10000)
+          });
+          if (redeemResponse.status !== 200 ||
+              redeemResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
+            throw new Error("GitHub Pages origin could not redeem a one-time pairing code.");
+          }
+          const viewer = await redeemResponse.json();
+
+          const iceResponse = await fetch(`${base}/api/ice-config`, {
+            headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` },
+            signal: AbortSignal.timeout(10000)
+          });
+          if (!iceResponse.ok || iceResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
+            throw new Error("GitHub Pages origin could not fetch the authenticated ICE configuration.");
+          }
+          const iceConfig = await iceResponse.json();
+          if (!Array.isArray(iceConfig.iceServers) || !iceConfig.iceServers.length) {
+            throw new Error("Authenticated ICE configuration returned no ICE servers.");
+          }
+
           const socket = new WebSocket("wss://mirroweb.onrender.com/ws", {
             headers: { Origin: pagesOrigin }
           });
@@ -97,17 +122,17 @@ jobs:
               new Promise((_, reject) => setTimeout(() => reject(new Error("WSS open timed out")), 10000))
             ]);
             const ready = once(socket, "message");
-            socket.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
+            socket.send(JSON.stringify({ type: "auth", role: "viewer", token: viewer.viewerToken }));
             const [raw] = await Promise.race([
               ready,
               new Promise((_, reject) => setTimeout(() => reject(new Error("WSS auth timed out")), 10000))
             ]);
             const message = JSON.parse(raw.toString());
-            if (message.type !== "ready" || message.role !== "host") {
-              throw new Error("Hosted WSS authentication returned an unexpected response.");
+            if (message.type !== "ready" || message.role !== "viewer") {
+              throw new Error("Hosted WSS viewer authentication returned an unexpected response.");
             }
           } finally {
             socket.terminate();
           }
-          console.log("Hosted MirroWeb HTTPS pairing and WSS authentication passed.");
+          console.log("GitHub Pages CORS, pairing redemption, ICE configuration, and WSS viewer authentication passed.");
           NODE
