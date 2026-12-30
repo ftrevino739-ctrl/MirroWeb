@@ -4,7 +4,7 @@ import { once } from "node:events";
 import WebSocket from "ws";
 
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
-process.env.ALLOWED_ORIGINS = "https://viewer.example";
+process.env.ALLOWED_ORIGINS = "https://viewer.example,https://ftrevino739-ctrl.github.io";
 process.env.MIRROWEB_TURN_URLS = "turn:turn.example.test:3478?transport=udp,turns:turn.example.test:5349?transport=tcp";
 process.env.MIRROWEB_TURN_USERNAME = "test-user";
 process.env.MIRROWEB_TURN_CREDENTIAL = "test-credential";
@@ -68,6 +68,28 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.equal(response.headers.get("access-control-allow-origin"), "https://viewer.example");
     assert.equal(response.headers.get("access-control-allow-methods"), "POST,GET,OPTIONS");
     assert.equal(response.headers.get("access-control-allow-headers"), "content-type,authorization");
+  });
+
+  await t.test("GitHub Pages origin receives scoped CORS access", async () => {
+    const origin = "https://ftrevino739-ctrl.github.io";
+    const health = await fetch(`${baseUrl}/health`, {
+      headers: { origin }
+    });
+    assert.equal(health.status, 200);
+    assert.equal(health.headers.get("access-control-allow-origin"), origin);
+
+    const preflight = await fetch(`${baseUrl}/api/redeem`, {
+      method: "OPTIONS",
+      headers: {
+        origin,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type"
+      }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+    assert.equal(preflight.headers.get("access-control-allow-methods"), "POST,GET,OPTIONS");
+    assert.equal(preflight.headers.get("access-control-allow-headers"), "content-type,authorization");
   });
 
   await t.test("unapproved origins are rejected and never receive wildcard CORS", async () => {
