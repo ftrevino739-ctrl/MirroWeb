@@ -10,7 +10,7 @@ Class = Display
 ClassVer = 2.0
 Provider=%ManufacturerName%
 CatalogFile=MirroWebDisplayDriver.cat
-DriverVer= ; TODO: set DriverVer in stampinf property pages
+DriverVer=12/29/2026,0.6.0.0
 
 [Manufacturer]
 %ManufacturerName%=Standard,NT$ARCH$.10.0...22000
@@ -64,9 +64,9 @@ MirroWebDisplayDriver.dll
 ; =================== Generic ==================================
 
 [Strings]
-ManufacturerName="MirroWeb" ; TODO: Replace with your manufacturer name
-DiskName = "MirroWebDisplayDriver Installation Disk" ; TODO: Replace with driver disk name
-DeviceName="MirroWeb Virtual Display" ; TODO: Replace with correct device name
+ManufacturerName="MirroWeb"
+DiskName = "MirroWeb Virtual Display Driver"
+DeviceName="MirroWeb Virtual Display"
 
 REG_MULTI_SZ  = 0x00010000
 REG_SZ        = 0x00000000
