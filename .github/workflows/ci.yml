@@ -101,21 +101,6 @@ jobs:
           }
           const viewer = await redeemResponse.json();
 
-          const iceResponse = await fetch(`${base}/api/ice-config`, {
-            headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` },
-            signal: AbortSignal.timeout(10000)
-          });
-          if (!iceResponse.ok) {
-            throw new Error(`Authenticated ICE configuration returned HTTP ${iceResponse.status}; the live Render backend does not yet expose the viewer ICE endpoint.`);
-          }
-          if (iceResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
-            throw new Error("GitHub Pages origin is missing from the authenticated ICE response CORS headers.");
-          }
-          const iceConfig = await iceResponse.json();
-          if (!Array.isArray(iceConfig.iceServers) || !iceConfig.iceServers.length) {
-            throw new Error("Authenticated ICE configuration returned no ICE servers.");
-          }
-
           const socket = new WebSocket("wss://mirroweb.onrender.com/ws", {
             headers: { Origin: pagesOrigin }
           });
@@ -137,5 +122,20 @@ jobs:
           } finally {
             socket.terminate();
           }
-          console.log("GitHub Pages CORS, pairing redemption, ICE configuration, and WSS viewer authentication passed.");
+          const iceResponse = await fetch(`${base}/api/ice-config`, {
+            headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` },
+            signal: AbortSignal.timeout(10000)
+          });
+          if (!iceResponse.ok) {
+            throw new Error(`Authenticated ICE configuration returned HTTP ${iceResponse.status}; the live Render backend does not yet expose the viewer ICE endpoint.`);
+          }
+          if (iceResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
+            throw new Error("GitHub Pages origin is missing from the authenticated ICE response CORS headers.");
+          }
+          const iceConfig = await iceResponse.json();
+          if (!Array.isArray(iceConfig.iceServers) || !iceConfig.iceServers.length) {
+            throw new Error("Authenticated ICE configuration returned no ICE servers.");
+          }
+
+          console.log("GitHub Pages CORS, pairing redemption, viewer WSS authentication, and ICE configuration checks passed.");
           NODE
