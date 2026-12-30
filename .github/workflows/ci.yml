@@ -148,27 +148,65 @@ jobs:
           }
           const viewer = await redeemResponse.json();
 
-          const socket = new WebSocket("wss://mirroweb.onrender.com/ws", {
+          const hostSocket = new WebSocket("wss://mirroweb.onrender.com/ws");
+          const viewerSocket = new WebSocket("wss://mirroweb.onrender.com/ws", {
             headers: { Origin: pagesOrigin }
           });
+          const waitForJsonMessage = (socket, label, predicate) => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              socket.off("message", onMessage);
+              reject(new Error(`Timed out waiting for ${label}`));
+            }, 10000);
+            const onMessage = (raw, isBinary) => {
+              if (isBinary) return;
+              let message;
+              try { message = JSON.parse(raw.toString()); } catch { return; }
+              if (!predicate(message)) return;
+              clearTimeout(timer);
+              socket.off("message", onMessage);
+              resolve(message);
+            };
+            socket.on("message", onMessage);
+          });
           try {
-            await Promise.race([
-              once(socket, "open"),
-              new Promise((_, reject) => setTimeout(() => reject(new Error("WSS open timed out")), 10000))
+            await Promise.all([
+              Promise.race([once(hostSocket, "open"), new Promise((_, reject) => setTimeout(() => reject(new Error("Host WSS open timed out")), 10000))]),
+              Promise.race([once(viewerSocket, "open"), new Promise((_, reject) => setTimeout(() => reject(new Error("Viewer WSS open timed out")), 10000))])
             ]);
-            const ready = once(socket, "message");
-            socket.send(JSON.stringify({ type: "auth", role: "viewer", token: viewer.viewerToken }));
-            const [raw] = await Promise.race([
-              ready,
-              new Promise((_, reject) => setTimeout(() => reject(new Error("WSS auth timed out")), 10000))
-            ]);
-            const message = JSON.parse(raw.toString());
-            if (message.type !== "ready" || message.role !== "viewer") {
-              throw new Error("Hosted WSS viewer authentication returned an unexpected response.");
-            }
-            console.log("GitHub Pages-origin viewer WebSocket upgrade and token authentication passed.");
+
+            const hostReady = waitForJsonMessage(hostSocket, "host authentication", message => message.type === "ready");
+            hostSocket.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
+            const hostMessage = await hostReady;
+            if (hostMessage.role !== "host") throw new Error("Hosted WSS host authentication returned an unexpected response.");
+
+            const hostPeerReady = waitForJsonMessage(hostSocket, "host peer-ready notice", message => message.type === "peer-ready");
+            const viewerReady = waitForJsonMessage(viewerSocket, "viewer authentication", message => message.type === "ready");
+            const viewerPeerReady = waitForJsonMessage(viewerSocket, "viewer peer-ready notice", message => message.type === "peer-ready");
+            viewerSocket.send(JSON.stringify({ type: "auth", role: "viewer", token: viewer.viewerToken }));
+            const [, viewerMessage] = await Promise.all([hostPeerReady, viewerReady, viewerPeerReady]).then(values => [values[0], values[1]]);
+            if (viewerMessage.role !== "viewer") throw new Error("Hosted WSS viewer authentication returned an unexpected response.");
+
+            const expectedFrame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+            const receivedFrame = new Promise((resolve, reject) => {
+              const timer = setTimeout(() => {
+                viewerSocket.off("message", onFrame);
+                reject(new Error("Timed out waiting for the relayed screen frame"));
+              }, 10000);
+              const onFrame = (raw, isBinary) => {
+                if (!isBinary) return;
+                clearTimeout(timer);
+                viewerSocket.off("message", onFrame);
+                resolve(Buffer.from(raw));
+              };
+              viewerSocket.on("message", onFrame);
+            });
+            hostSocket.send(expectedFrame, { binary: true });
+            const actualFrame = await receivedFrame;
+            if (!actualFrame.equals(expectedFrame)) throw new Error("The hosted signaling relay changed the binary screen frame.");
+            console.log("GitHub Pages-origin viewer authenticated; host peer-ready and binary screen-frame relay passed.");
           } finally {
-            socket.terminate();
+            hostSocket.terminate();
+            viewerSocket.terminate();
           }
           const iceResponse = await fetch(`${base}/api/ice-config`, {
             headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` },
