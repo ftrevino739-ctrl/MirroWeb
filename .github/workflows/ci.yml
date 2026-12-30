@@ -26,6 +26,7 @@ jobs:
       - run: node --check keyboard-input.mjs
       - run: node --check server/server.mjs
       - run: node --check server/test/server.test.js
+      - run: node --check server/test/pages-asset-paths.test.js
       - run: test -s index.html && test -s styles.css && test -s app.js
       - name: Install signaling smoke-test dependency
         working-directory: server
@@ -35,6 +36,8 @@ jobs:
         run: node --test test/server.test.js
       - name: Run keyboard input unit tests
         run: node --test server/test/keyboard-input.test.js
+      - name: Verify GitHub Pages project-path assets
+        run: node --test server/test/pages-asset-paths.test.js
       - name: Verify hosted HTTPS and WSS pairing
         working-directory: server
         run: |
