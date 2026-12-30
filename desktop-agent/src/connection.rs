@@ -16,7 +16,7 @@ use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Mess
 use url::Url;
 use webrtc::peer_connection::RTCIceServer;
 use crate::webrtc_bridge::WebRtcBridge;
-use crate::display::capture_primary_display;
+use crate::display::capture_target_display;
 
 #[derive(Debug)]
 pub enum PairEvent {
@@ -53,7 +53,7 @@ pub fn pair_and_wait(
 }
 
 fn capture_jpeg() -> Result<Vec<u8>, String> {
-    let frame = capture_primary_display()?;
+    let frame = capture_target_display()?;
     let rgba: ImageBuffer<Rgba<u8>, Vec<u8>> =
         ImageBuffer::from_raw(frame.width, frame.height, frame.rgba)
             .ok_or_else(|| "Could not encode captured display pixels.".to_owned())?;
