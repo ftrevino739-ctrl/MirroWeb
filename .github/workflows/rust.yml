@@ -52,6 +52,14 @@ jobs:
       - name: Build host
         working-directory: desktop-agent
         run: cargo build --release
+      - name: Set up Python
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Validate virtual display EDID
+        if: runner.os == 'Windows'
+        run: python desktop-agent/windows-driver/verify_edid.py
       - name: Set up MSBuild
         if: runner.os == 'Windows'
         uses: microsoft/setup-msbuild@v2
