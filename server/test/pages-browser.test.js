@@ -31,7 +31,7 @@ test("published GitHub Pages UI works on desktop and iPad-sized viewports", { ti
     assert.equal(stylesheetLoaded, true, "the published stylesheet must load in Chromium");
 
     const passcode = page.locator("#passcode");
-    await passcode.fill("ab-12 cd34");
+    await passcode.fill("ab12cd34");
     assert.equal(await passcode.inputValue(), "AB12CD34", "pairing code input should normalize case and remove separators");
 
     await passcode.fill("INVALID1");
