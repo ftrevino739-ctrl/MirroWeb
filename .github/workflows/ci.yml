@@ -16,7 +16,7 @@ concurrency:
 jobs:
   web-checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +27,7 @@ jobs:
       - run: node --check server/server.mjs
       - run: node --check server/test/server.test.js
       - run: node --check server/test/pages-asset-paths.test.js
+      - run: node --check server/test/pages-browser.test.js
       - run: test -s index.html && test -s styles.css && test -s app.js
       - name: Install signaling smoke-test dependency
         working-directory: server
@@ -85,6 +86,15 @@ jobs:
           const currentViewer = html.includes('id="remoteControlButton"') && html.includes('id="fullscreenButton"');
           console.log(`Published MirroWeb page is HTTP ${pageResponse.status}; detected ${currentViewer ? "remote-workspace viewer" : "older main-branch viewer"}.`);
           NODE
+      - name: Install Playwright for published Pages browser test
+        working-directory: server
+        run: npm install --no-save --package-lock=false playwright
+      - name: Install Chromium for published Pages browser test
+        working-directory: server
+        run: npx playwright install --with-deps chromium
+      - name: Run published GitHub Pages browser test
+        working-directory: server
+        run: node --test test/pages-browser.test.js
       - name: Verify hosted HTTPS and WSS pairing
         working-directory: server
         run: |
