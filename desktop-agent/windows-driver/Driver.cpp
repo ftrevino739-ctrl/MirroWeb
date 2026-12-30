@@ -502,7 +502,7 @@ void IndirectDeviceContext::InitAdapter()
 
     // Declare your device strings for telemetry (required)
     AdapterCaps.EndPointDiagnostics.pEndPointFriendlyName = L"MirroWeb Virtual Display";
-    AdapterCaps.EndPointDiagnostics.pEndPointManufacturerName = L"Microsoft";
+    AdapterCaps.EndPointDiagnostics.pEndPointManufacturerName = L"MirroWeb";
     AdapterCaps.EndPointDiagnostics.pEndPointModelName = L"MirroWeb Virtual Display";
 
     // Declare your hardware and firmware versions (required)
