@@ -86,8 +86,14 @@ jobs:
           $packages = Join-Path $PWD 'desktop-agent/windows-driver/packages'
           New-Item -ItemType Directory -Force -Path $output | Out-Null
 
-          $stampInf = Get-ChildItem -Path $packages -Filter 'stampinf.exe' -File -Recurse |
-            Where-Object { $_.FullName -match '[\\/]c[\\/]bin[\\/][^\\/]+[\\/]x64[\\/]stampinf\.exe
+          $stampInfDirectory = Join-Path $packages 'Microsoft.Windows.WDK.x64.10.0.28000.3231/c/bin/10.0.28000.0/x64'
+          $stampInfExecutable = Join-Path $stampInfDirectory 'stampinf.exe'
+          if (-not (Test-Path $stampInfExecutable)) { throw "The x64 StampInf executable is missing: $stampInfExecutable" }
+          $env:PATH = "$stampInfDirectory;$env:PATH"
+          Write-Host "Using WDK StampInf from $stampInfDirectory"
+
+          msbuild 'desktop-agent/windows-driver/MirroWebDisplayDriver.vcxproj' /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$output" "/p:StampInfToolPath=$stampInfDirectory"
+          if ($LASTEXITCODE -ne 0) { throw 'MirroWeb IddCx virtual display driver build failed.' }
           if (-not (Test-Path (Join-Path $output 'MirroWebDisplayDriver.dll'))) { throw 'The MirroWeb IddCx driver DLL was not produced.' }
       - name: Build MirroWeb virtual display controller
         if: runner.os == 'Windows'
