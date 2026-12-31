@@ -43,6 +43,11 @@ if ($catalogs.Count -ne 1) {
 }
 
 $catalog = $catalogs[0]
+$catalogValidation = Test-FileCatalog -CatalogFilePath $catalog.FullName -Path @($infPath, $driverPath)
+if ($catalogValidation.ToString() -ne "Valid") {
+    Write-Error "The MirroWeb driver catalog does not match the INF and driver DLL. Rebuild or re-sign the complete package."
+    exit 12
+}
 $signature = Get-AuthenticodeSignature -FilePath $catalog.FullName
 $signerSubject = if ($signature.SignerCertificate) {
     $signature.SignerCertificate.Subject
@@ -57,6 +62,7 @@ $isMicrosoftDriverSignature = (
 if ($ValidateOnly) {
     Write-Host "MirroWeb driver package structure: valid"
     Write-Host "Catalog: $($catalog.Name)"
+    Write-Host "Catalog file integrity: $($catalogValidation.ToString())"
     Write-Host "Catalog signature: $($signature.Status)"
     Write-Host "Signer: $signerSubject"
     if (-not $isMicrosoftDriverSignature) {
