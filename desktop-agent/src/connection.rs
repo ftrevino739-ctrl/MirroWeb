@@ -188,6 +188,16 @@ fn track_remote_input(payload: &serde_json::Value, held: &mut HashMap<String, se
     }
 }
 
+fn remote_input_requires_virtual_display(payload: &serde_json::Value) -> bool {
+    match payload["action"].as_str().unwrap_or_default() {
+        "move" | "scroll" => true,
+        "button" => payload["pressed"].as_bool().unwrap_or(false),
+        // Releases must still be sent even if the virtual monitor disappears, so
+        // Windows does not leave a mouse button held down on the desktop.
+        _ => false,
+    }
+}
+
 fn validate_input_payload(payload: &serde_json::Value) -> Result<(), String> {
     let action = payload.get("action").and_then(|v| v.as_str()).ok_or("missing input action")?;
     match action {
@@ -279,6 +289,27 @@ mod input_tests {
     fn rejects_keys_without_press_state() {
         assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"Enter"})).is_err());
         assert!(validate_input_payload(&serde_json::json!({"action":"key","key":"F20","pressed":true})).is_err());
+    }
+
+    #[test]
+    fn pointer_actions_require_the_live_virtual_display_but_releases_do_not() {
+        use super::remote_input_requires_virtual_display;
+
+        assert!(remote_input_requires_virtual_display(
+            &serde_json::json!({"action":"move","x":0.5,"y":0.5})
+        ));
+        assert!(remote_input_requires_virtual_display(
+            &serde_json::json!({"action":"scroll","deltaY":1})
+        ));
+        assert!(remote_input_requires_virtual_display(
+            &serde_json::json!({"action":"button","button":"left","pressed":true})
+        ));
+        assert!(!remote_input_requires_virtual_display(
+            &serde_json::json!({"action":"button","button":"left","pressed":false})
+        ));
+        assert!(!remote_input_requires_virtual_display(
+            &serde_json::json!({"action":"key","key":"Escape","pressed":true})
+        ));
     }
 }
 
@@ -471,6 +502,9 @@ fn run_pairing(
                 } else if msg["type"] == "input" && control_enabled.load(Ordering::Relaxed) {
                     if let Some(payload) = msg.get("payload") {
                         let is_pointer_move = payload["action"] == "move";
+                        let needs_virtual_display = remote_input_requires_virtual_display(payload);
+                        let is_pointer_press = payload["action"] == "button"
+                            && payload["pressed"].as_bool() == Some(true);
                         if !is_pointer_move || last_input_event.elapsed() >= Duration::from_millis(4) {
                             if is_pointer_move {
                                 last_input_event = Instant::now();
@@ -482,8 +516,14 @@ fn run_pairing(
                                     Err(error) => { events.send(PairEvent::StreamStatus(format!("Remote control permission unavailable: {error}. On macOS, allow MirroWeb in System Settings → Privacy & Security → Accessibility."))).ok(); },
                                 }
                             }
-                            if is_pointer_move
-                                && last_display_bounds_refresh.elapsed() >= Duration::from_secs(2)
+
+                            // Cursor motion uses a short-lived geometry cache. Clicks and
+                            // scrolling re-check the monitor immediately before acting, so
+                            // a disconnected MirroWeb output can never redirect input to a
+                            // remaining physical display.
+                            if needs_virtual_display
+                                && (!is_pointer_move
+                                    || last_display_bounds_refresh.elapsed() >= Duration::from_secs(2))
                             {
                                 last_display_bounds_refresh = Instant::now();
                                 match mirroweb_display_bounds() {
@@ -491,14 +531,14 @@ fn run_pairing(
                                     Err(error) => {
                                         target_display_bounds = None;
                                         events.send(PairEvent::StreamStatus(format!(
-                                            "Virtual display pointer unavailable: {error}"
+                                            "MirroWeb virtual display unavailable; pointer input paused: {error}"
                                         ))).ok();
                                     }
                                 }
                             }
 
                             if let Some(backend) = input_backend.as_mut() {
-                                if !is_pointer_move || target_display_bounds.is_some() {
+                                if !needs_virtual_display || target_display_bounds.is_some() {
                                     if let Err(error) =
                                         apply_remote_input(backend, payload, target_display_bounds)
                                     {
@@ -506,6 +546,8 @@ fn run_pairing(
                                     } else {
                                         track_remote_input(payload, &mut held_remote_inputs);
                                     }
+                                } else if is_pointer_press {
+                                    // Ignore a new press if the virtual display vanished.
                                 }
                             }
                         }
