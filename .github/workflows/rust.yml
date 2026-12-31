@@ -98,6 +98,36 @@ jobs:
           msbuild 'desktop-agent/windows-driver/MirroWebDisplayDriver.vcxproj' /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off "/p:OutDir=$output" "/p:StampInfToolPath=$stampInfDirectory"
           if ($LASTEXITCODE -ne 0) { throw 'MirroWeb IddCx virtual display driver build failed.' }
           if (-not (Test-Path (Join-Path $output 'MirroWebDisplayDriver.dll'))) { throw 'The MirroWeb IddCx driver DLL was not produced.' }
+      - name: Verify unsigned MirroWeb driver package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = 'desktop-agent/windows-driver/out/MirroWebDisplayDriver'
+          $required = @(
+            (Join-Path $package 'MirroWebDisplayDriver.inf'),
+            (Join-Path $package 'MirroWebDisplayDriver.dll')
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path $file)) { throw "Required driver package file is missing: $file" }
+          }
+          $catalog = Get-ChildItem -LiteralPath $package -Filter '*.cat' | Select-Object -First 1
+          if (-not $catalog) { throw 'The WDK did not generate the MirroWeb driver catalog.' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $catalog.FullName
+          if ($signature.Status -ne 'NotSigned') {
+            throw "Expected an unsigned development catalog with SignMode=Off; found $($signature.Status)."
+          }
+          Write-Host "Verified INF, driver DLL and unsigned catalog: $($catalog.Name)"
+          Write-Warning 'This driver package is intentionally unsigned and is not installable on a normal Windows system.'
+
+      - name: Upload unsigned MirroWeb driver package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirroweb-windows-driver-unsigned
+          path: desktop-agent/windows-driver/out/MirroWebDisplayDriver/*
+          if-no-files-found: error
+
       - name: Build MirroWeb virtual display controller
         if: runner.os == 'Windows'
         shell: pwsh
