@@ -1,4 +1,6 @@
-use xcap::{FrameReceiver, Monitor, VideoRecorder, VideoRecorderOptions};
+use xcap::{FrameReceiver, Monitor, VideoRecorder};
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+use xcap::VideoRecorderOptions;
 
 /// The EDID/friendly name that the MirroWeb IddCx driver must expose to Windows.
 pub const MIRROWEB_DISPLAY_NAME: &str = "MirroWeb";
