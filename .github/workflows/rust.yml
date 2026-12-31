@@ -139,6 +139,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'MirroWeb virtual display controller build failed.' }
           if (-not (Test-Path (Join-Path $output 'MirroWebDisplayControl.exe'))) { throw 'The display controller executable was not produced.' }
       - name: Upload host executable
+        if: runner.os != 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: mirroweb-host-${{ matrix.artifact }}
