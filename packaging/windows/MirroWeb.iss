@@ -33,4 +33,5 @@ Name: "{autodesktop}\MirroWeb Host"; Filename: "{app}\{#AppExeName}"; Tasks: des
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:";
 
 [Run]
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -File ""{app}\driver\Install-MirroWebDriver.ps1"""; Description: "Install MirroWeb virtual display driver"; Flags: postinstall skipifsilent waituntilterminated
 Filename: "{app}\{#AppExeName}"; Description: "Launch MirroWeb Host"; Flags: postinstall nowait skipifsilent
