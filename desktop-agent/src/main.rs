@@ -151,10 +151,10 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
         .map_err(|error| format!("Could not start the MirroWeb display controller: {error}"))?;
 
     let deadline = Instant::now() + Duration::from_secs(15);
-    let mut topology_enabled = false;
+    let mut monitor_enumerated = false;
     let mut next_topology_attempt = Instant::now();
     let mut last_display_error =
-        "Windows has not applied the MirroWeb extended-desktop topology yet.".to_owned();
+        "Windows has not enumerated the MirroWeb virtual monitor yet.".to_owned();
 
     loop {
         match child.try_wait() {
@@ -172,12 +172,18 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
             }
         }
 
-        // Apply the topology once after the software device arrives. Retrying the
-        // whole preparation every 200 ms would repeatedly reset Windows' display
-        // topology while we are only waiting for the new HMONITOR/frame to appear.
-        if !topology_enabled && Instant::now() >= next_topology_attempt {
+        // SwDeviceCreate's callback only confirms PnP enumeration of the software
+        // device; the IDD may not have started or reported its monitor yet. Reapply
+        // Extend at a bounded interval until MirroWeb is visible as an active output.
+        if !monitor_enumerated && Instant::now() >= next_topology_attempt {
             match display::enable_extended_topology() {
-                Ok(()) => topology_enabled = true,
+                Ok(()) => match display::mirroweb_display_bounds() {
+                    Ok(_) => monitor_enumerated = true,
+                    Err(error) => {
+                        last_display_error = error;
+                        next_topology_attempt = Instant::now() + Duration::from_secs(1);
+                    }
+                },
                 Err(error) => {
                     last_display_error = error;
                     next_topology_attempt = Instant::now() + Duration::from_secs(1);
@@ -185,10 +191,16 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
             }
         }
 
-        if topology_enabled {
-            match display::verify_mirroweb_extended_display_ready() {
-                Ok(_) => return Ok(child),
-                Err(error) => last_display_error = error,
+        if monitor_enumerated {
+            match display::verify_mirroweb_capture_ready() {
+                Ok(()) => return Ok(child),
+                Err(error) => {
+                    last_display_error = error;
+                    if display::mirroweb_display_bounds().is_err() {
+                        monitor_enumerated = false;
+                        next_topology_attempt = Instant::now() + Duration::from_secs(1);
+                    }
+                }
             }
         }
 
