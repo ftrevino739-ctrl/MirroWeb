@@ -206,13 +206,14 @@ jobs:
           }
           New-Item -ItemType Directory -Force -Path $driverDestination | Out-Null
           Copy-Item (Join-Path $driverPackage '*') $driverDestination -Recurse
-          @'
+          $driverStatus = @'
           UNSIGNED DEVELOPMENT DRIVER PACKAGE
-          
+
           This IddCx driver package is not signed and cannot be installed on a normal Windows installation.
           Do not enable test-signing mode or weaken Windows security to install it.
           A Microsoft-trusted driver signature is required before the virtual display can be activated.
-          '@ | Set-Content -LiteralPath (Join-Path $driverDestination 'INSTALLATION-STATUS.txt') -Encoding UTF8
+          '@
+          Set-Content -LiteralPath (Join-Path $driverDestination 'INSTALLATION-STATUS.txt') -Value $driverStatus -Encoding UTF8
           Copy-Item desktop-agent/target/release/mirroweb-host.exe dist/windows/portable/
           Copy-Item $displayController dist/windows/portable/
           Copy-Item desktop-agent/README.md dist/windows/portable/README.md
