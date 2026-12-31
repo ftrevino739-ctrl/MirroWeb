@@ -355,6 +355,9 @@ void SwapChainProcessor::RunCore()
     HRESULT hr = m_Device->Device.As(&DxgiDevice);
     if (FAILED(hr))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "Could not query IDXGIDevice for the IddCx swap chain: HRESULT 0x%08X",
+            static_cast<ULONG>(hr));
         return;
     }
 
@@ -364,6 +367,9 @@ void SwapChainProcessor::RunCore()
     hr = IddCxSwapChainSetDevice(m_hSwapChain, &SetDevice);
     if (FAILED(hr))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "IddCxSwapChainSetDevice failed: HRESULT 0x%08X",
+            static_cast<ULONG>(hr));
         return;
     }
 
@@ -433,6 +439,9 @@ void SwapChainProcessor::RunCore()
             hr = IddCxSwapChainFinishedProcessingFrame(m_hSwapChain);
             if (FAILED(hr))
             {
+                TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+                    "IddCxSwapChainFinishedProcessingFrame failed: HRESULT 0x%08X",
+                    static_cast<ULONG>(hr));
                 break;
             }
 
@@ -445,7 +454,10 @@ void SwapChainProcessor::RunCore()
         }
         else
         {
-            // The swap-chain was likely abandoned (e.g. DXGI_ERROR_ACCESS_LOST), so exit the processing loop
+            // The swap-chain was likely abandoned (e.g. DXGI_ERROR_ACCESS_LOST), so exit the processing loop.
+            TraceEvents(TRACE_LEVEL_WARNING, TRACE_DRIVER,
+                "IddCxSwapChainReleaseAndAcquireBuffer ended the processor with HRESULT 0x%08X",
+                static_cast<ULONG>(hr));
             break;
         }
     }
@@ -560,7 +572,14 @@ void IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
     // ==============================
 
     // Create a container ID
-    CoCreateGuid(&MonitorInfo.MonitorContainerId);
+    const HRESULT ContainerIdStatus = CoCreateGuid(&MonitorInfo.MonitorContainerId);
+    if (FAILED(ContainerIdStatus))
+    {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "CoCreateGuid failed for connector %u with HRESULT 0x%08X",
+            ConnectorIndex, static_cast<ULONG>(ContainerIdStatus));
+        return;
+    }
 
     IDARG_IN_MONITORCREATE MonitorCreate = {};
     MonitorCreate.ObjectAttributes = &Attr;
@@ -569,16 +588,32 @@ void IndirectDeviceContext::FinishInit(UINT ConnectorIndex)
     // Create a monitor object with the specified monitor descriptor
     IDARG_OUT_MONITORCREATE MonitorCreateOut;
     NTSTATUS Status = IddCxMonitorCreate(m_Adapter, &MonitorCreate, &MonitorCreateOut);
-    if (NT_SUCCESS(Status))
+    if (!NT_SUCCESS(Status))
     {
-        // Create a new monitor context object and attach it to the Idd monitor object
-        auto* pMonitorContextWrapper = WdfObjectGet_IndirectMonitorContextWrapper(MonitorCreateOut.MonitorObject);
-        pMonitorContextWrapper->pContext = new IndirectMonitorContext(MonitorCreateOut.MonitorObject);
-
-        // Tell the OS that the monitor has been plugged in
-        IDARG_OUT_MONITORARRIVAL ArrivalOut;
-        Status = IddCxMonitorArrival(MonitorCreateOut.MonitorObject, &ArrivalOut);
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "IddCxMonitorCreate failed for connector %u with status 0x%08X",
+            ConnectorIndex, static_cast<ULONG>(Status));
+        return;
     }
+
+    // Create a new monitor context object and attach it to the Idd monitor object
+    auto* pMonitorContextWrapper = WdfObjectGet_IndirectMonitorContextWrapper(MonitorCreateOut.MonitorObject);
+    pMonitorContextWrapper->pContext = new IndirectMonitorContext(MonitorCreateOut.MonitorObject);
+
+    // Tell the OS that the monitor has been plugged in
+    IDARG_OUT_MONITORARRIVAL ArrivalOut;
+    Status = IddCxMonitorArrival(MonitorCreateOut.MonitorObject, &ArrivalOut);
+    if (!NT_SUCCESS(Status))
+    {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "IddCxMonitorArrival failed for connector %u with status 0x%08X",
+            ConnectorIndex, static_cast<ULONG>(Status));
+        return;
+    }
+
+    TraceEvents(TRACE_LEVEL_INFORMATION, TRACE_DRIVER,
+        "MirroWeb virtual monitor reported to IddCx on connector %u",
+        ConnectorIndex);
 }
 
 IndirectMonitorContext::IndirectMonitorContext(_In_ IDDCX_MONITOR Monitor) :
@@ -596,8 +631,13 @@ void IndirectMonitorContext::AssignSwapChain(IDDCX_SWAPCHAIN SwapChain, LUID Ren
     m_ProcessingThread.reset();
 
     auto Device = make_shared<Direct3DDevice>(RenderAdapter);
-    if (FAILED(Device->Init()))
+    const HRESULT DeviceInitStatus = Device->Init();
+    if (FAILED(DeviceInitStatus))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "Direct3D device initialization failed before swap-chain processing: HRESULT 0x%08X",
+            static_cast<ULONG>(DeviceInitStatus));
+
         // It's important to delete the swap-chain if D3D initialization fails, so that the OS knows to generate a new
         // swap-chain and try again.
         WdfObjectDelete(SwapChain);
@@ -632,6 +672,12 @@ NTSTATUS IddSampleAdapterInitFinished(IDDCX_ADAPTER AdapterObject, const IDARG_I
         {
             pDeviceContextWrapper->pContext->FinishInit(i);
         }
+    }
+    else
+    {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "IddCx adapter initialization failed with status 0x%08X",
+            static_cast<ULONG>(pInArgs->AdapterInitStatus));
     }
 
     return STATUS_SUCCESS;
