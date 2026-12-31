@@ -93,6 +93,14 @@ if "pub fn prepare_mirroweb_extended_display()" not in display_source:
     raise SystemExit("FAIL: Windows Host is missing the extended-display readiness check")
 if "enable_extended_topology()?" not in display_source or "verify_mirroweb_capture_ready()?" not in display_source:
     raise SystemExit("FAIL: extended-display readiness does not apply the topology and verify a real capture frame")
+prepare_start = display_source.index("pub fn prepare_mirroweb_extended_display()")
+prepare_end = display_source.index("\\n}", prepare_start)
+prepare_body = display_source[prepare_start:prepare_end]
+topology_index = prepare_body.find("enable_extended_topology()?")
+bounds_index = prepare_body.find("mirroweb_display_bounds()?")
+capture_index = prepare_body.find("verify_mirroweb_capture_ready()?")
+if not (0 <= topology_index < bounds_index < capture_index):
+    raise SystemExit("FAIL: Host must activate Extend before querying active monitor bounds and verifying DXGI capture")
 if "display::prepare_mirroweb_extended_display()" not in main_source:
     raise SystemExit("FAIL: virtual display startup does not require the extended-display readiness check")
 
