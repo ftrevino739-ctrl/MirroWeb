@@ -680,12 +680,12 @@ mod tests {
         let mut diagnostics = String::new();
         super::append_display_controller_stream(
             "stdout",
-            Some(Cursor::new(b"virtual display device created\\n".to_vec())),
+            Some(Cursor::new(b"virtual display device created\n".to_vec())),
             &mut diagnostics,
         );
         super::append_display_controller_stream(
             "stderr",
-            Some(Cursor::new(b"device start failed\\n".to_vec())),
+            Some(Cursor::new(b"device start failed\n".to_vec())),
             &mut diagnostics,
         );
 
@@ -703,7 +703,7 @@ mod tests {
         let mut diagnostics = String::new();
         super::append_display_controller_stream(
             "stdout",
-            Some(Cursor::new(b"  \\n".to_vec())),
+            Some(Cursor::new(b"  \n".to_vec())),
             &mut diagnostics,
         );
         super::append_display_controller_stream::<Cursor<Vec<u8>>>(
