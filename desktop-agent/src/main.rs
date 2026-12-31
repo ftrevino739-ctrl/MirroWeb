@@ -151,7 +151,6 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
         .map_err(|error| format!("Could not start the MirroWeb display controller: {error}"))?;
 
     let deadline = Instant::now() + Duration::from_secs(15);
-    let mut last_display_error = String::new();
 
     loop {
         match child.try_wait() {
@@ -170,15 +169,14 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
 
         match display::mirroweb_display_bounds() {
             Ok(_) => return Ok(child),
-            Err(error) => last_display_error = error,
-        }
-
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!(
-                "Windows did not enumerate the MirroWeb virtual display. Install its signed IddCx driver package, then try again. {last_display_error}"
-            ));
+            Err(error) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!(
+                    "Windows did not enumerate the MirroWeb virtual display. Install its signed IddCx driver package, then try again. {error}"
+                ));
+            }
+            Err(_) => {}
         }
 
         thread::sleep(Duration::from_millis(200));
