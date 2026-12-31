@@ -84,7 +84,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $output = Join-Path $PWD 'desktop-agent/windows-driver/out/MirroWebDisplayDriver/'
+          $output = Join-Path $PWD 'desktop-agent/windows-driver/out/'
           $packages = Join-Path $PWD 'desktop-agent/windows-driver/packages'
           New-Item -ItemType Directory -Force -Path $output | Out-Null
 
