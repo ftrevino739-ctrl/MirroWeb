@@ -89,8 +89,12 @@ if "pub fn enable_extended_topology()" not in display_source:
     raise SystemExit("FAIL: Windows Host is missing its extended-topology activation function")
 if "SDC_TOPOLOGY_EXTEND" not in display_source or "SDC_APPLY" not in display_source:
     raise SystemExit("FAIL: Windows Host no longer requests and applies the extended-desktop topology")
-if "display::enable_extended_topology()" not in main_source:
-    raise SystemExit("FAIL: virtual display startup does not activate the Windows extended-desktop topology")
+if "pub fn prepare_mirroweb_extended_display()" not in display_source:
+    raise SystemExit("FAIL: Windows Host is missing the extended-display readiness check")
+if "enable_extended_topology()?" not in display_source or "verify_mirroweb_capture_ready()?" not in display_source:
+    raise SystemExit("FAIL: extended-display readiness does not apply the topology and verify a real capture frame")
+if "display::prepare_mirroweb_extended_display()" not in main_source:
+    raise SystemExit("FAIL: virtual display startup does not require the extended-display readiness check")
 
 inf_ids = set(re.findall(
     r"^\s*%DeviceName%=MirroWebDevice_Install,\s*([^;\s]+)",
@@ -116,5 +120,5 @@ if 'pEndPointFriendlyName = L"MirroWeb Virtual Display"' not in source:
 
 print(
     f"PASS: {vendor} / {monitor_name}, valid 128-byte EDID; "
-    "EDID, fallback, and IddCx modes match; INF hardware ID matches controller; Host activates Extend"
+    "EDID, fallback, and IddCx modes match; INF hardware ID matches controller; Host applies Extend and checks a captured frame"
 )
