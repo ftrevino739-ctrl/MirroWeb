@@ -84,7 +84,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $output = Join-Path $PWD 'desktop-agent/windows-driver/out/'
+          $output = Join-Path $PWD 'desktop-agent/windows-driver/out/MirroWebDisplayDriver/'
           $packages = Join-Path $PWD 'desktop-agent/windows-driver/packages'
           New-Item -ItemType Directory -Force -Path $output | Out-Null
 
@@ -97,7 +97,7 @@ jobs:
           # Compile/package validation only. No test or production certificate is created or trusted in CI.
           msbuild 'desktop-agent/windows-driver/MirroWebDisplayDriver.vcxproj' /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off "/p:OutDir=$output" "/p:StampInfToolPath=$stampInfDirectory"
           if ($LASTEXITCODE -ne 0) { throw 'MirroWeb IddCx virtual display driver build failed.' }
-          if (-not (Test-Path (Join-Path $output 'MirroWebDisplayDriver.dll'))) { throw 'The MirroWeb IddCx driver DLL was not produced.' }
+          if (-not (Test-Path (Join-Path $output 'MirroWebDisplayDriver.dll'))) { throw 'The MirroWeb IddCx driver DLL was not produced in the package directory.' }
       - name: Verify unsigned MirroWeb driver package
         if: runner.os == 'Windows'
         shell: pwsh
