@@ -13,11 +13,11 @@ commented_trace_guid = re.search(
     trace_header,
 )
 provider_guid = re.search(
-    r"WPP_DEFINE_CONTROL_GUID\s*\(\s*\w+\s*,\s*"
-    r"\(([0-9a-fA-F]{8}),\s*([0-9a-fA-F]{4}),\s*"
-    r"([0-9a-fA-F]{4}),\s*([0-9a-fA-F]{4}),\s*([0-9a-fA-F]{12})\)",
+    r"WPP_DEFINE_CONTROL_GUID[\t ]*\([\t ]*\\\r?\n[\t ]*"
+    r"\w+[\t ]*,[\t ]*"
+    r"\(([0-9a-fA-F]{8}),[\t ]*([0-9a-fA-F]{4}),[\t ]*"
+    r"([0-9a-fA-F]{4}),[\t ]*([0-9a-fA-F]{4}),[\t ]*([0-9a-fA-F]{12})\)",
     trace_header,
-    re.DOTALL,
 )
 if not commented_trace_guid or not provider_guid:
     raise SystemExit("FAIL: WPP provider GUID is missing from Trace.h")
