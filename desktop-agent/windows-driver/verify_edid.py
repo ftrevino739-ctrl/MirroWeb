@@ -94,7 +94,7 @@ if "pub fn prepare_mirroweb_extended_display()" not in display_source:
 if "enable_extended_topology()?" not in display_source or "verify_mirroweb_capture_ready()?" not in display_source:
     raise SystemExit("FAIL: extended-display readiness does not apply the topology and verify a real capture frame")
 prepare_start = display_source.index("pub fn prepare_mirroweb_extended_display()")
-prepare_end = display_source.index("\\n}", prepare_start)
+prepare_end = display_source.index("\n}", prepare_start)
 prepare_body = display_source[prepare_start:prepare_end]
 topology_index = prepare_body.find("enable_extended_topology()?")
 bounds_index = prepare_body.find("mirroweb_display_bounds()?")
