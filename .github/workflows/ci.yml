@@ -240,4 +240,5 @@ jobs:
             console.log("Authenticated ICE configuration is available for direct WebRTC streaming.");
           }
 
-          console.log("GitHub Pages CORS, pairing redemption, viewer WSS authentication, and binary WebSocket relay checks passed.");          NODE
+          console.log("GitHub Pages CORS, pairing redemption, viewer WSS authentication, and binary WebSocket relay checks passed.");
+          NODE
