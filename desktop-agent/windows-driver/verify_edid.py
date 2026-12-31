@@ -6,6 +6,27 @@ import re
 import sys
 
 source = Path(__file__).with_name("Driver.cpp").read_text(encoding="utf-8-sig")
+trace_header = (Path(__file__).parent / "Trace.h").read_text(encoding="utf-8-sig")
+
+commented_trace_guid = re.search(
+    r"Tracing GUID\s*-\s*([0-9a-fA-F-]{36})",
+    trace_header,
+)
+provider_guid = re.search(
+    r"WPP_DEFINE_CONTROL_GUID\s*\(\s*\w+\s*,\s*"
+    r"\(([0-9a-fA-F]{8}),\s*([0-9a-fA-F]{4}),\s*"
+    r"([0-9a-fA-F]{4}),\s*([0-9a-fA-F]{4}),\s*([0-9a-fA-F]{12})\)",
+    trace_header,
+    re.DOTALL,
+)
+if not commented_trace_guid or not provider_guid:
+    raise SystemExit("FAIL: WPP provider GUID is missing from Trace.h")
+actual_trace_guid = "-".join(provider_guid.groups()).lower()
+if commented_trace_guid.group(1).lower() != actual_trace_guid:
+    raise SystemExit(
+        f"FAIL: WPP provider GUID comment {commented_trace_guid.group(1)} "
+        f"does not match the registered GUID {actual_trace_guid}"
+    )
 anchor = "static const struct IndirectSampleMonitor s_SampleMonitors"
 if anchor not in source:
     raise SystemExit("FAIL: monitor descriptor array is missing")
