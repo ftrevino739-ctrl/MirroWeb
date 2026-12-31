@@ -5,6 +5,42 @@ use xcap::VideoRecorderOptions;
 /// The EDID/friendly name that the MirroWeb IddCx driver must expose to Windows.
 pub const MIRROWEB_DISPLAY_NAME: &str = "MirroWeb";
 
+/// Ask Windows to activate the extended-desktop topology after the MirroWeb
+/// indirect display adapter has reported its virtual monitor.
+#[cfg(target_os = "windows")]
+pub fn enable_extended_topology() -> Result<(), String> {
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+
+    const SDC_TOPOLOGY_EXTEND: u32 = 0x0000_0004;
+    const SDC_APPLY: u32 = 0x0000_0080;
+    const SDC_SAVE_TO_DATABASE: u32 = 0x0000_0200;
+    const FLAGS: u32 = SDC_TOPOLOGY_EXTEND | SDC_APPLY | SDC_SAVE_TO_DATABASE;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetDisplayConfig(
+            num_path_array_elements: u32,
+            path_array: *mut c_void,
+            num_mode_info_array_elements: u32,
+            mode_info_array: *mut c_void,
+            flags: u32,
+        ) -> i32;
+    }
+
+    let result = unsafe {
+        SetDisplayConfig(0, null_mut(), 0, null_mut(), FLAGS)
+    };
+
+    if result != 0 {
+        return Err(format!(
+            "Windows could not activate the extended-desktop topology (SetDisplayConfig error {result}). Open Settings > System > Display and choose Extend these displays, then start MirroWeb again."
+        ));
+    }
+
+    Ok(())
+}
+
 /// A frame captured from one display exposed by the host operating system.
 pub struct CapturedDisplay {
     pub width: u32,
