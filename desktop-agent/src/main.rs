@@ -169,6 +169,16 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
 
         match display::mirroweb_display_bounds() {
             Ok(_) => {
+                if let Err(error) = display::enable_extended_topology() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "Windows detected the MirroWeb virtual monitor but could not activate it as an extended desktop: {error}"
+                    ));
+                }
+
+                // Applying the Extend topology is the point at which Windows
+                // begins composing an independent desktop for the virtual output.
                 if let Err(error) = display::verify_mirroweb_capture_ready() {
                     let _ = child.kill();
                     let _ = child.wait();
