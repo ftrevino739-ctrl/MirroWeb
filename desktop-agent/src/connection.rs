@@ -228,8 +228,34 @@ fn validate_input_payload(payload: &serde_json::Value) -> Result<(), String> {
 
 #[cfg(test)]
 mod input_tests {
-    use super::{release_held_remote_inputs, track_remote_input, validate_input_payload};
+    use super::{
+        encode_frame_jpeg, release_held_remote_inputs, track_remote_input,
+        validate_input_payload,
+    };
     use std::collections::HashMap;
+    use xcap::Frame;
+
+    #[test]
+    fn encodes_a_persistent_recorder_frame_as_jpeg() {
+        let frame = Frame::new(
+            2,
+            2,
+            vec![
+                255, 0, 0, 255, 0, 255, 0, 255,
+                0, 0, 255, 255, 255, 255, 255, 255,
+            ],
+        );
+        let jpeg = encode_frame_jpeg(frame).expect("frame should encode");
+        assert!(jpeg.starts_with(&[0xFF, 0xD8]));
+        let decoded = image::load_from_memory(&jpeg).expect("JPEG should decode");
+        assert_eq!((decoded.width(), decoded.height()), (2, 2));
+    }
+
+    #[test]
+    fn rejects_a_recorder_frame_with_an_invalid_pixel_buffer() {
+        let frame = Frame::new(2, 2, vec![0; 4]);
+        assert!(encode_frame_jpeg(frame).is_err());
+    }
 
     #[test]
     fn tracks_pressed_inputs_and_removes_released_inputs() {
