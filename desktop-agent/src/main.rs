@@ -145,8 +145,8 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
         .arg(std::process::id().to_string())
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("Could not start the MirroWeb display controller: {error}"))?;
 
@@ -155,8 +155,9 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
+                let diagnostics = read_display_controller_output(&mut child);
                 return Err(format!(
-                    "MirroWeb display controller exited before Windows enumerated the virtual monitor ({status}). The bundled driver folder is unsigned; a Microsoft-trusted driver signature is required before Windows can install it."
+                    "MirroWebDisplayControl.exe exited before Windows exposed the virtual monitor ({status}).{diagnostics} Check the driver's installation/signature and the MirroWeb device status in Device Manager."
                 ));
             }
             Ok(None) => {}
@@ -171,9 +172,11 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
             Ok(_) => return Ok(child),
             Err(error) if Instant::now() >= deadline => {
                 let _ = child.kill();
-                let _ = child.wait();
+                let status = child.wait().ok();
+                let diagnostics = read_display_controller_output(&mut child);
                 return Err(format!(
-                    "Windows could not prepare the MirroWeb extended display. The bundled driver folder is unsigned; install a Microsoft-signed IddCx package before retrying. {error}"
+                    "Windows could not prepare the MirroWeb extended display within 15 seconds (controller exit: {}).{diagnostics} {error}",
+                    status.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned())
                 ));
             }
             Err(_) => {}
@@ -181,6 +184,27 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
 
         thread::sleep(Duration::from_millis(200));
     }
+}
+
+
+#[cfg(target_os = "windows")]
+fn read_display_controller_output(child: &mut std::process::Child) -> String {
+    use std::io::Read;
+
+    let mut diagnostics = String::new();
+    for (label, stream) in [
+        ("stdout", child.stdout.take()),
+        ("stderr", child.stderr.take()),
+    ] {
+        if let Some(mut stream) = stream {
+            let mut output = String::new();
+            if stream.read_to_string(&mut output).is_ok() && !output.trim().is_empty() {
+                diagnostics.push_str(&format!(" Controller {label}: {}", output.trim()));
+            }
+        }
+    }
+
+    diagnostics
 }
 
 struct MirroWebHost {
