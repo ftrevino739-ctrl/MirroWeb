@@ -46,4 +46,67 @@ if (h_active, v_active) != (1920, 1080) or not 59.5 <= refresh_hz <= 60.5:
 if "IDD_SAMPLE_MONITOR_COUNT = 1" not in source:
     raise SystemExit("FAIL: driver must expose exactly one virtual monitor")
 
-print(f"PASS: {vendor} / {monitor_name}, 1920x1080@{refresh_hz:.2f}Hz, valid 128-byte EDID")
+expected_modes = [(1920, 1080, 60), (1600, 900, 60), (1280, 720, 60)]
+
+def read_mode_tuples(block: str) -> list[tuple[int, int, int]]:
+    return [
+        tuple(map(int, values))
+        for values in re.findall(r"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}", block)
+    ]
+
+default_start = source.index("s_SampleDefaultModes[]")
+default_end = source.index("};", default_start)
+default_modes = read_mode_tuples(source[default_start:default_end])
+if default_modes != expected_modes:
+    raise SystemExit(f"FAIL: no-EDID fallback modes differ from the supported EDID modes: {default_modes}")
+
+monitor_start = source.index("s_SampleMonitors[]")
+monitor_end = source.index("#pragma endregion", monitor_start)
+monitor_modes = read_mode_tuples(source[monitor_start:monitor_end])
+if monitor_modes != expected_modes:
+    raise SystemExit(f"FAIL: EDID monitor mode list differs from the supported modes: {monitor_modes}")
+
+query_start = source.index("NTSTATUS IddSampleMonitorQueryModes")
+query_end = source.index("#pragma endregion", query_start)
+query_block = source[query_start:query_end]
+target_modes = [
+    tuple(map(int, values))
+    for values in re.findall(
+        r"CreateIddCxTargetMode\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)",
+        query_block,
+    )
+]
+if target_modes != expected_modes:
+    raise SystemExit(f"FAIL: IddCx target modes differ from the EDID modes: {target_modes}")
+
+driver_dir = Path(__file__).parent
+inf_source = (driver_dir / "MirroWebDisplayDriver.inf").read_text(encoding="utf-8-sig")
+controller_source = (driver_dir / "MirroWebDisplayControl.cpp").read_text(encoding="utf-8-sig")
+display_source = (driver_dir.parent / "src" / "display.rs").read_text(encoding="utf-8-sig")
+
+inf_ids = set(re.findall(
+    r"^\s*%DeviceName%=MirroWebDevice_Install,\s*([^;\s]+)",
+    inf_source,
+    re.MULTILINE,
+))
+controller_match = re.search(
+    r'pszzHardwareIds\s*=\s*L"([^"]+)"',
+    controller_source,
+)
+if not controller_match:
+    raise SystemExit("FAIL: software device hardware IDs are missing from the controller")
+controller_ids = controller_match.group(1).split(r"\0")[0]
+if controller_ids not in inf_ids:
+    raise SystemExit(
+        f"FAIL: controller hardware ID {controller_ids!r} is not declared in the INF model list: {sorted(inf_ids)}"
+    )
+
+if 'MIRROWEB_DISPLAY_NAME: &str = "MirroWeb"' not in display_source:
+    raise SystemExit("FAIL: Host display matching no longer targets the MirroWeb monitor name")
+if 'pEndPointFriendlyName = L"MirroWeb Virtual Display"' not in source:
+    raise SystemExit("FAIL: IddCx adapter friendly name no longer identifies the MirroWeb display")
+
+print(
+    f"PASS: {vendor} / {monitor_name}, valid 128-byte EDID; "
+    "EDID, fallback, and IddCx modes match; INF hardware ID matches controller"
+)
