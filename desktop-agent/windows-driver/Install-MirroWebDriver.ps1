@@ -43,11 +43,25 @@ if ($catalogs.Count -ne 1) {
 }
 
 $catalog = $catalogs[0]
-$catalogValidation = Test-FileCatalog -CatalogFilePath $catalog.FullName -Path @($infPath, $driverPath)
-if ($catalogValidation.ToString() -ne "Valid") {
-    Write-Error "The MirroWeb driver catalog does not match the INF and driver DLL. Rebuild or re-sign the complete package."
+$infText = Get-Content -LiteralPath $infPath -Raw
+$catalogDeclaration = [regex]::Match(
+    $infText,
+    '(?im)^\s*CatalogFile(?:\.NTAMD64)?\s*=\s*([^\r\n;]+)'
+)
+if (-not $catalogDeclaration.Success) {
+    Write-Error "The MirroWeb INF does not declare a CatalogFile entry."
     exit 12
 }
+
+$declaredCatalog = $catalogDeclaration.Groups[1].Value.Trim().Trim('"')
+if (-not [string]::Equals($declaredCatalog, $catalog.Name, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Write-Error "The INF declares catalog '$declaredCatalog', but the package contains '$($catalog.Name)'."
+    exit 13
+}
+
+# Inf2Cat generates the catalog membership and validates package signability during the WDK build.
+# PnPUtil/SetupAPI validates the catalog membership again when Windows stages the driver package.
+# Test-FileCatalog only accepts PowerShell FileCatalog files and cannot open an Inf2Cat driver catalog.
 $signature = Get-AuthenticodeSignature -FilePath $catalog.FullName
 $signerSubject = if ($signature.SignerCertificate) {
     $signature.SignerCertificate.Subject
@@ -62,7 +76,7 @@ $isMicrosoftDriverSignature = (
 if ($ValidateOnly) {
     Write-Host "MirroWeb driver package structure: valid"
     Write-Host "Catalog: $($catalog.Name)"
-    Write-Host "Catalog file integrity: $($catalogValidation.ToString())"
+    Write-Host "INF catalog declaration: $declaredCatalog"
     Write-Host "Catalog signature: $($signature.Status)"
     Write-Host "Signer: $signerSubject"
     if (-not $isMicrosoftDriverSignature) {
