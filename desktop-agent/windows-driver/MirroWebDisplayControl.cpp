@@ -2,6 +2,7 @@
 #include <swdevice.h>
 #include <conio.h>
 #include <cstdio>
+#include <cwchar>
 
 struct CreationState {
     HANDLE eventHandle;
@@ -22,8 +23,30 @@ static VOID WINAPI OnDeviceCreated(
     SetEvent(state->eventHandle);
 }
 
-int wmain()
+int wmain(int argc, wchar_t* argv[])
 {
+    // In service mode the controller stays alive for exactly as long as its Host
+    // process. Windows tears down the software device when this process exits.
+    HANDLE parentProcess = nullptr;
+    const bool serviceMode = argc == 3 && wcscmp(argv[1], L"--service") == 0;
+    if (serviceMode) {
+        wchar_t* end = nullptr;
+        const unsigned long parentPid = wcstoul(argv[2], &end, 10);
+        if (end == argv[2] || *end != L'\\0' || parentPid == 0 || parentPid > MAXDWORD) {
+            fwprintf(stderr, L"Invalid Host process identifier.\\n");
+            return 2;
+        }
+
+        parentProcess = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(parentPid));
+        if (!parentProcess) {
+            fwprintf(stderr, L"Could not monitor the MirroWeb Host process: %lu\\n", GetLastError());
+            return 1;
+        }
+    } else if (argc != 1) {
+        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid>]\\n");
+        return 2;
+    }
+
     CreationState state{};
     state.eventHandle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!state.eventHandle) {
@@ -56,6 +79,7 @@ int wmain()
     if (FAILED(createResult)) {
         fwprintf(stderr, L"SwDeviceCreate failed: 0x%08X\n", createResult);
         CloseHandle(state.eventHandle);
+        if (parentProcess) CloseHandle(parentProcess);
         return 1;
     }
 
