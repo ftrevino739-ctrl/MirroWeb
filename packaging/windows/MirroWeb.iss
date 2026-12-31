@@ -22,6 +22,7 @@ UninstallDisplayIcon={app}\{#AppExeName}
 [Files]
 Source: "..\..\desktop-agent\target\release\mirroweb-host.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\desktop-agent\windows-driver\out\MirroWebDisplayControl.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\desktop-agent\windows-driver\out\MirroWebDisplayDriver\*"; DestDir: "{app}\driver"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\desktop-agent\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
