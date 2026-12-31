@@ -15,8 +15,9 @@ use std::{
 use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Message};
 use url::Url;
 use webrtc::peer_connection::RTCIceServer;
+use xcap::Frame;
 use crate::webrtc_bridge::WebRtcBridge;
-use crate::display::{capture_target_display, mirroweb_display_bounds, DisplayBounds};
+use crate::display::{create_mirroweb_video_recorder, mirroweb_display_bounds, DisplayBounds};
 
 #[derive(Debug)]
 pub enum PairEvent {
@@ -52,16 +53,15 @@ pub fn pair_and_wait(
     repaint.request_repaint();
 }
 
-fn capture_jpeg() -> Result<Vec<u8>, String> {
-    let frame = capture_target_display()?;
+fn encode_frame_jpeg(frame: Frame) -> Result<Vec<u8>, String> {
     let rgba: ImageBuffer<Rgba<u8>, Vec<u8>> =
-        ImageBuffer::from_raw(frame.width, frame.height, frame.rgba)
-            .ok_or_else(|| "Could not encode captured display pixels.".to_owned())?;
+        ImageBuffer::from_raw(frame.width, frame.height, frame.raw)
+            .ok_or_else(|| "The virtual display recorder returned an invalid pixel buffer.".to_owned())?;
     let scaled = image::DynamicImage::ImageRgba8(rgba).thumbnail(1600, 900).to_rgb8();
     let mut output = Cursor::new(Vec::new());
     JpegEncoder::new_with_quality(&mut output, 58)
         .encode_image(&image::DynamicImage::ImageRgb8(scaled))
-        .map_err(|e| format!("Could not encode screen frame: {e}"))?;
+        .map_err(|error| format!("Could not encode virtual display frame: {error}"))?;
     Ok(output.into_inner())
 }
 
@@ -385,33 +385,98 @@ fn run_pairing(
     let worker_active = stream_active.clone();
     let (frame_tx, frame_rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        // Start with a 30 FPS capture target. Actual delivery remains bounded by capture, encode and network time.
-        let frame_interval = Duration::from_millis(33);
-        let mut next_capture = Instant::now();
+        use std::sync::mpsc::RecvTimeoutError;
+
+        let mut capture: Option<(xcap::VideoRecorder, xcap::FrameReceiver)> = None;
+        let mut recorder_running = false;
+        let mut retry_after = Instant::now();
+
         while !worker_stop.load(Ordering::Relaxed) {
             if !worker_active.load(Ordering::Relaxed) {
-                next_capture = Instant::now();
+                if recorder_running {
+                    if let Some((recorder, _)) = capture.as_ref() {
+                        let _ = recorder.stop();
+                    }
+                    recorder_running = false;
+                }
                 thread::sleep(Duration::from_millis(25));
                 continue;
             }
-            if Instant::now() < next_capture {
-                thread::sleep(Duration::from_millis(5));
-                continue;
+
+            if capture.is_none() {
+                if Instant::now() < retry_after {
+                    thread::sleep(Duration::from_millis(50));
+                    continue;
+                }
+
+                match create_mirroweb_video_recorder() {
+                    Ok(stream) => capture = Some(stream),
+                    Err(error) => {
+                        match frame_tx.try_send(Err(error)) {
+                            Ok(()) | Err(TrySendError::Full(_)) => {}
+                            Err(TrySendError::Disconnected(_)) => break,
+                        }
+                        retry_after = Instant::now() + Duration::from_secs(1);
+                        continue;
+                    }
+                }
             }
-            match capture_jpeg() {
-                Ok(frame) => match frame_tx.try_send(Ok(frame)) {
-                    Ok(()) | Err(TrySendError::Full(_)) => {}
-                    Err(TrySendError::Disconnected(_)) => break,
-                },
-                Err(error) => match frame_tx.try_send(Err(error)) {
-                    Ok(()) | Err(TrySendError::Full(_)) => {}
-                    Err(TrySendError::Disconnected(_)) => break,
-                },
+
+            if !recorder_running {
+                let start_result = capture
+                    .as_ref()
+                    .map(|(recorder, _)| recorder.start());
+                match start_result {
+                    Some(Ok(())) => recorder_running = true,
+                    Some(Err(error)) => {
+                        match frame_tx.try_send(Err(format!(
+                            "Could not start the MirroWeb display stream: {error}"
+                        ))) {
+                            Ok(()) | Err(TrySendError::Full(_)) => {}
+                            Err(TrySendError::Disconnected(_)) => break,
+                        }
+                        if let Some((recorder, _)) = capture.take() {
+                            let _ = recorder.stop();
+                        }
+                        retry_after = Instant::now() + Duration::from_secs(1);
+                        continue;
+                    }
+                    None => continue,
+                }
             }
-            next_capture += frame_interval;
-            if next_capture < Instant::now() {
-                next_capture = Instant::now() + frame_interval;
+
+            let frame_result = match capture.as_ref() {
+                Some((_, receiver)) => receiver.recv_timeout(Duration::from_millis(100)),
+                None => continue,
+            };
+
+            match frame_result {
+                Ok(frame) => {
+                    let encoded = encode_frame_jpeg(frame);
+                    match frame_tx.try_send(encoded) {
+                        Ok(()) | Err(TrySendError::Full(_)) => {}
+                        Err(TrySendError::Disconnected(_)) => break,
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    if let Some((recorder, _)) = capture.take() {
+                        let _ = recorder.stop();
+                    }
+                    recorder_running = false;
+                    match frame_tx.try_send(Err(
+                        "The MirroWeb display capture stream disconnected; reconnecting…".to_owned()
+                    )) {
+                        Ok(()) | Err(TrySendError::Full(_)) => {}
+                        Err(TrySendError::Disconnected(_)) => break,
+                    }
+                    retry_after = Instant::now() + Duration::from_millis(750);
+                }
             }
+        }
+
+        if let Some((recorder, _)) = capture.take() {
+            let _ = recorder.stop();
         }
     });
     struct CaptureWorkerGuard(Arc<AtomicBool>);
