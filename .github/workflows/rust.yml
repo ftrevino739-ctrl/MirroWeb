@@ -127,6 +127,10 @@ jobs:
           '@
           Set-Content -LiteralPath (Join-Path $package 'INSTALLATION-STATUS.txt') -Value $driverStatus -Encoding UTF8
           Write-Warning 'This driver package is intentionally unsigned and is not installable on a normal Windows system.'
+          $installerScript = Join-Path $package 'Install-MirroWebDriver.ps1'
+          Copy-Item 'desktop-agent/windows-driver/Install-MirroWebDriver.ps1' $installerScript
+          & pwsh -NoProfile -File $installerScript -ValidateOnly
+          if ($LASTEXITCODE -ne 0) { throw 'MirroWeb driver package installer validation failed.' }
 
       - name: Upload unsigned MirroWeb driver package
         if: runner.os == 'Windows'
@@ -227,6 +231,7 @@ jobs:
               'mirroweb-host.exe',
               'MirroWebDisplayControl.exe',
               'driver/MirroWebDisplayDriver.inf',
+              'driver/Install-MirroWebDriver.ps1',
               'driver/MirroWebDisplayDriver.dll',
               'driver/mirrowebdisplaydriver.cat',
               'driver/INSTALLATION-STATUS.txt'
