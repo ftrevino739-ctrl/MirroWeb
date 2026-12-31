@@ -85,6 +85,22 @@ controller_source = (driver_dir / "MirroWebDisplayControl.cpp").read_text(encodi
 display_source = (driver_dir.parent / "src" / "display.rs").read_text(encoding="utf-8-sig")
 main_source = (driver_dir.parent / "src" / "main.rs").read_text(encoding="utf-8-sig")
 
+# Keep actionable WPP diagnostics in the IddCx path. Without these events,
+# monitor creation and swap-chain failures collapse into the Host's generic timeout.
+driver_trace_markers = [
+    "CoCreateGuid failed for connector",
+    "IddCxMonitorCreate failed for connector",
+    "IddCxMonitorArrival failed for connector",
+    "IddCx adapter initialization failed",
+    "Direct3D device initialization failed before swap-chain processing",
+    "IddCxSwapChainSetDevice failed",
+    "IddCxSwapChainFinishedProcessingFrame failed",
+    "IddCxSwapChainReleaseAndAcquireBuffer ended the processor",
+]
+for marker in driver_trace_markers:
+    if marker not in source:
+        raise SystemExit(f"FAIL: IddCx driver is missing its diagnostic trace for: {marker}")
+
 if "pub fn enable_extended_topology()" not in display_source:
     raise SystemExit("FAIL: Windows Host is missing its extended-topology activation function")
 if "SDC_TOPOLOGY_EXTEND" not in display_source or "SDC_APPLY" not in display_source:
