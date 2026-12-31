@@ -88,6 +88,10 @@ main_source = (driver_dir.parent / "src" / "main.rs").read_text(encoding="utf-8-
 # Keep actionable WPP diagnostics in the IddCx path. Without these events,
 # monitor creation and swap-chain failures collapse into the Host's generic timeout.
 driver_trace_markers = [
+    "IddCxAdapterInitAsync failed",
+    "CreateDXGIFactory2 failed for the IddCx render device",
+    "DXGI could not find render adapter LUID",
+    "D3D11CreateDevice failed for the IddCx render adapter",
     "CoCreateGuid failed for connector",
     "IddCxMonitorCreate failed for connector",
     "IddCxMonitorArrival failed for connector",
