@@ -11,9 +11,95 @@ pub struct CapturedDisplay {
     pub rgba: Vec<u8>,
 }
 
+/// Pixel-space bounds of the virtual desktop output represented by the browser session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl DisplayBounds {
+    /// Convert normalized browser coordinates into global Windows desktop coordinates.
+    pub fn point_from_normalized(self, x: f64, y: f64) -> Result<(i32, i32), String> {
+        if self.width == 0
+            || self.height == 0
+            || !x.is_finite()
+            || !y.is_finite()
+            || !(0.0..=1.0).contains(&x)
+            || !(0.0..=1.0).contains(&y)
+        {
+            return Err("Invalid virtual display bounds or pointer coordinates.".to_owned());
+        }
+
+        let offset_x = ((self.width - 1) as f64 * x).round() as i32;
+        let offset_y = ((self.height - 1) as f64 * y).round() as i32;
+        let screen_x = self.x.checked_add(offset_x)
+            .ok_or_else(|| "Virtual display x coordinate overflowed.".to_owned())?;
+        let screen_y = self.y.checked_add(offset_y)
+            .ok_or_else(|| "Virtual display y coordinate overflowed.".to_owned())?;
+        Ok((screen_x, screen_y))
+    }
+}
+
 /// Abstraction boundary for the Windows virtual display and development capture backends.
 pub trait DisplayBackend: Send + Sync {
     fn capture_target(&self) -> Result<CapturedDisplay, String>;
+}
+
+/// Find the output that Windows exposes as the MirroWeb virtual display.
+fn find_target_monitor() -> Result<Monitor, String> {
+    let monitors = Monitor::all()
+        .map_err(|error| format!("Could not list displays: {error}"))?;
+
+    #[cfg(target_os = "windows")]
+    let monitor = monitors
+        .into_iter()
+        .find(|monitor| {
+            monitor
+                .friendly_name()
+                .map(|name| is_mirroweb_display_name(&name))
+                .unwrap_or(false)
+        })
+        .ok_or_else(|| {
+            format!(
+                "{MIRROWEB_DISPLAY_NAME} is not connected. Install and start the MirroWeb virtual display driver; the physical monitor will not be streamed as a fallback."
+            )
+        })?;
+
+    // Non-Windows builds remain available for development/CI only. Windows is the
+    // supported Host platform and always requires the named virtual monitor above.
+    #[cfg(not(target_os = "windows"))]
+    let monitor = {
+        let primary_index = monitors
+            .iter()
+            .position(|monitor| monitor.is_primary().unwrap_or(false));
+        match primary_index {
+            Some(index) => monitors.into_iter().nth(index),
+            None => monitors.into_iter().next(),
+        }
+        .ok_or_else(|| "No display was detected.".to_owned())?
+    };
+
+    Ok(monitor)
+}
+
+/// Return the current global desktop rectangle for the output mirrored in the browser.
+pub fn mirroweb_display_bounds() -> Result<DisplayBounds, String> {
+    let monitor = find_target_monitor()?;
+    let bounds = DisplayBounds {
+        x: monitor.x().map_err(|error| format!("Could not read virtual display x position: {error}"))?,
+        y: monitor.y().map_err(|error| format!("Could not read virtual display y position: {error}"))?,
+        width: monitor.width().map_err(|error| format!("Could not read virtual display width: {error}"))?,
+        height: monitor.height().map_err(|error| format!("Could not read virtual display height: {error}"))?,
+    };
+
+    if bounds.width == 0 || bounds.height == 0 {
+        return Err("The MirroWeb virtual display reported an empty resolution.".to_owned());
+    }
+
+    Ok(bounds)
 }
 
 /// Captures the MirroWeb virtual monitor on Windows.
@@ -24,39 +110,7 @@ pub struct SystemDisplayBackend;
 
 impl DisplayBackend for SystemDisplayBackend {
     fn capture_target(&self) -> Result<CapturedDisplay, String> {
-        let monitors =
-            Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
-
-        #[cfg(target_os = "windows")]
-        let monitor = {
-            let target_index = monitors.iter().position(|monitor| {
-                monitor
-                    .friendly_name()
-                    .map(|name| is_mirroweb_display_name(&name))
-                    .unwrap_or(false)
-            });
-            target_index
-                .and_then(|index| monitors.into_iter().nth(index))
-                .ok_or_else(|| {
-                    format!(
-                        "{MIRROWEB_DISPLAY_NAME} is not connected. Install and start the MirroWeb virtual display driver; the physical monitor will not be streamed as a fallback."
-                    )
-                })?
-        };
-
-        // Non-Windows builds remain available for development/CI only. Windows is the
-        // supported Host platform and always requires the named virtual monitor above.
-        #[cfg(not(target_os = "windows"))]
-        let monitor = {
-            let primary_index = monitors
-                .iter()
-                .position(|monitor| monitor.is_primary().unwrap_or(false));
-            match primary_index {
-                Some(index) => monitors.into_iter().nth(index),
-                None => monitors.into_iter().next(),
-            }
-            .ok_or_else(|| "No display was detected.".to_owned())?
-        };
+        let monitor = find_target_monitor()?;
 
         let name = monitor
             .friendly_name()
@@ -113,5 +167,43 @@ mod tests {
         assert_eq!((frame.width, frame.height), (2, 2));
         assert_eq!(frame.rgba.len(), (frame.width * frame.height * 4) as usize);
         assert_eq!(frame.name, "MirroWeb");
+    }
+
+    #[test]
+    fn browser_pointer_maps_to_a_virtual_display_to_the_right() {
+        let bounds = super::DisplayBounds {
+            x: 1920,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        assert_eq!(bounds.point_from_normalized(0.0, 0.0).unwrap(), (1920, 0));
+        assert_eq!(bounds.point_from_normalized(0.5, 0.5).unwrap(), (2880, 540));
+        assert_eq!(bounds.point_from_normalized(1.0, 1.0).unwrap(), (3839, 1079));
+    }
+
+    #[test]
+    fn browser_pointer_maps_to_a_virtual_display_with_negative_origin() {
+        let bounds = super::DisplayBounds {
+            x: -1600,
+            y: -200,
+            width: 1600,
+            height: 900,
+        };
+        assert_eq!(bounds.point_from_normalized(0.0, 0.0).unwrap(), (-1600, -200));
+        assert_eq!(bounds.point_from_normalized(1.0, 1.0).unwrap(), (-1, 699));
+    }
+
+    #[test]
+    fn browser_pointer_rejects_coordinates_outside_the_viewport() {
+        let bounds = super::DisplayBounds {
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        assert!(bounds.point_from_normalized(-0.01, 0.5).is_err());
+        assert!(bounds.point_from_normalized(0.5, 1.01).is_err());
+        assert!(bounds.point_from_normalized(f64::NAN, 0.5).is_err());
     }
 }
