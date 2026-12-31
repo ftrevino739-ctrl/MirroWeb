@@ -69,8 +69,10 @@ fn encode_frame_jpeg(frame: Frame) -> Result<Vec<u8>, String> {
     };
 
     let mut output = Cursor::new(Vec::new());
+    let rgb = image.to_rgb8();
+    let jpeg_image = image::DynamicImage::ImageRgb8(rgb);
     JpegEncoder::new_with_quality(&mut output, 58)
-        .encode_image(&image.to_rgb8().into())
+        .encode_image(&jpeg_image)
         .map_err(|error| format!("Could not encode virtual display frame: {error}"))?;
     Ok(output.into_inner())
 }
