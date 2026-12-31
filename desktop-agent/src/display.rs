@@ -1,4 +1,4 @@
-use xcap::Monitor;
+use xcap::{FrameReceiver, Monitor, VideoRecorder, VideoRecorderOptions};
 
 /// The EDID/friendly name that the MirroWeb IddCx driver must expose to Windows.
 pub const MIRROWEB_DISPLAY_NAME: &str = "MirroWeb";
@@ -83,6 +83,25 @@ fn find_target_monitor() -> Result<Monitor, String> {
     };
 
     Ok(monitor)
+}
+
+/// Create a persistent capture stream for the MirroWeb virtual monitor.
+///
+/// XCap's Windows video recorder uses DXGI Desktop Duplication. The recorder
+/// remains attached to this HMONITOR and supplies a bounded stream of new
+/// frames instead of creating a new screenshot session for every frame.
+pub fn create_mirroweb_video_recorder() -> Result<(VideoRecorder, FrameReceiver), String> {
+    let monitor = find_target_monitor()?;
+
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    let recorder = monitor.video_recorder_with_options(
+        VideoRecorderOptions::default().fps(30).channel_capacity(1),
+    );
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let recorder = monitor.video_recorder();
+
+    recorder.map_err(|error| format!("Could not open the MirroWeb display capture stream: {error}"))
 }
 
 /// Return the current global desktop rectangle for the output mirrored in the browser.
