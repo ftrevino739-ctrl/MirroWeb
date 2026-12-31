@@ -186,6 +186,16 @@ pub fn verify_mirroweb_capture_ready() -> Result<(), String> {
     Ok(())
 }
 
+/// Activate MirroWeb as an independent Windows desktop output and prove that DXGI
+/// can retrieve a first frame before a browser session is allowed to start.
+#[cfg(target_os = "windows")]
+pub fn prepare_mirroweb_extended_display() -> Result<DisplayBounds, String> {
+    let bounds = mirroweb_display_bounds()?;
+    enable_extended_topology()?;
+    verify_mirroweb_capture_ready()?;
+    Ok(bounds)
+}
+
 /// Return the current global desktop rectangle for the output mirrored in the browser.
 pub fn mirroweb_display_bounds() -> Result<DisplayBounds, String> {
     let monitor = find_target_monitor()?;
