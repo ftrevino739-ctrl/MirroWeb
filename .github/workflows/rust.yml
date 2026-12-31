@@ -163,7 +163,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path dist/windows/portable | Out-Null
+          $displayController = 'desktop-agent/windows-driver/out/MirroWebDisplayControl.exe'
+          if (-not (Test-Path $displayController)) { throw 'The MirroWeb virtual display controller is missing from the Windows package.' }
           Copy-Item desktop-agent/target/release/mirroweb-host.exe dist/windows/portable/
+          Copy-Item $displayController dist/windows/portable/
           Copy-Item desktop-agent/README.md dist/windows/portable/README.md
           Compress-Archive -Path dist/windows/portable/* -DestinationPath dist/windows/MirroWeb-Host-Windows-x64.zip
           choco install innosetup --no-progress -y
