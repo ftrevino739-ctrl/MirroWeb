@@ -202,10 +202,10 @@ fn track_remote_input(payload: &serde_json::Value, held: &mut HashMap<String, se
 
 fn remote_input_requires_virtual_display(payload: &serde_json::Value) -> bool {
     match payload["action"].as_str().unwrap_or_default() {
-        "move" | "scroll" => true,
-        "button" => payload["pressed"].as_bool().unwrap_or(false),
+        "move" | "scroll" | "text" => true,
+        "button" | "key" => payload["pressed"].as_bool().unwrap_or(false),
         // Releases must still be sent even if the virtual monitor disappears, so
-        // Windows does not leave a mouse button held down on the desktop.
+        // Windows does not leave a key or mouse button held down.
         _ => false,
     }
 }
@@ -345,8 +345,14 @@ mod input_tests {
         assert!(!remote_input_requires_virtual_display(
             &serde_json::json!({"action":"button","button":"left","pressed":false})
         ));
-        assert!(!remote_input_requires_virtual_display(
+        assert!(remote_input_requires_virtual_display(
             &serde_json::json!({"action":"key","key":"Escape","pressed":true})
+        ));
+        assert!(!remote_input_requires_virtual_display(
+            &serde_json::json!({"action":"key","key":"Escape","pressed":false})
+        ));
+        assert!(remote_input_requires_virtual_display(
+            &serde_json::json!({"action":"text","value":"typed text"})
         ));
     }
 }
