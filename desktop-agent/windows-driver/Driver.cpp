@@ -278,6 +278,9 @@ HRESULT Direct3DDevice::Init()
     HRESULT hr = CreateDXGIFactory2(0, IID_PPV_ARGS(&DxgiFactory));
     if (FAILED(hr))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "CreateDXGIFactory2 failed for the IddCx render device: HRESULT 0x%08X",
+            static_cast<ULONG>(hr));
         return hr;
     }
 
@@ -285,6 +288,11 @@ HRESULT Direct3DDevice::Init()
     hr = DxgiFactory->EnumAdapterByLuid(AdapterLuid, IID_PPV_ARGS(&Adapter));
     if (FAILED(hr))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "DXGI could not find render adapter LUID %08X:%08X: HRESULT 0x%08X",
+            static_cast<ULONG>(AdapterLuid.HighPart),
+            AdapterLuid.LowPart,
+            static_cast<ULONG>(hr));
         return hr;
     }
 
@@ -292,6 +300,10 @@ HRESULT Direct3DDevice::Init()
     hr = D3D11CreateDevice(Adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &Device, nullptr, &DeviceContext);
     if (FAILED(hr))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "D3D11CreateDevice failed for the IddCx render adapter: HRESULT 0x%08X",
+            static_cast<ULONG>(hr));
+
         // If creating the D3D device failed, it's possible the render GPU was lost (e.g. detachable GPU) or else the
         // system is in a transient state.
         return hr;
@@ -528,6 +540,12 @@ void IndirectDeviceContext::InitAdapter()
         // Store the device context object into the WDF object context
         auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(AdapterInitOut.AdapterObject);
         pContext->pContext = this;
+    }
+    else
+    {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "IddCxAdapterInitAsync failed with status 0x%08X",
+            static_cast<ULONG>(Status));
     }
 }
 
