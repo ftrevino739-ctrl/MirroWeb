@@ -54,13 +54,23 @@ pub fn pair_and_wait(
 }
 
 fn encode_frame_jpeg(frame: Frame) -> Result<Vec<u8>, String> {
+    let width = frame.width;
+    let height = frame.height;
     let rgba: ImageBuffer<Rgba<u8>, Vec<u8>> =
-        ImageBuffer::from_raw(frame.width, frame.height, frame.raw)
+        ImageBuffer::from_raw(width, height, frame.raw)
             .ok_or_else(|| "The virtual display recorder returned an invalid pixel buffer.".to_owned())?;
-    let scaled = image::DynamicImage::ImageRgba8(rgba).thumbnail(1600, 900).to_rgb8();
+
+    let image = image::DynamicImage::ImageRgba8(rgba);
+    // Cap network frames at 1600x900 without enlarging lower-resolution monitors.
+    let image = if width > 1600 || height > 900 {
+        image.thumbnail(1600, 900)
+    } else {
+        image
+    };
+
     let mut output = Cursor::new(Vec::new());
     JpegEncoder::new_with_quality(&mut output, 58)
-        .encode_image(&image::DynamicImage::ImageRgb8(scaled))
+        .encode_image(&image.to_rgb8().into())
         .map_err(|error| format!("Could not encode virtual display frame: {error}"))?;
     Ok(output.into_inner())
 }
@@ -381,7 +391,7 @@ fn run_pairing(
             urls: vec!["stun:stun.l.google.com:19302".to_owned()],
             ..Default::default()
         }]);
-    let mut webrtc_bridge = WebRtcBridge::new(ice_servers).ok();
+    let webrtc_bridge = WebRtcBridge::new(ice_servers).ok();
 
     events.send(PairEvent::Passcode(pair.passcode.clone())).map_err(|e| e.to_string())?;
 
