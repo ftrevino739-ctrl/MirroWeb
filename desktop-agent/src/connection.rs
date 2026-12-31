@@ -16,7 +16,7 @@ use tungstenite::{connect, error::Error as WsError, stream::MaybeTlsStream, Mess
 use url::Url;
 use webrtc::peer_connection::RTCIceServer;
 use crate::webrtc_bridge::WebRtcBridge;
-use crate::display::capture_target_display;
+use crate::display::{capture_target_display, mirroweb_display_bounds, DisplayBounds};
 
 #[derive(Debug)]
 pub enum PairEvent {
@@ -65,16 +65,44 @@ fn capture_jpeg() -> Result<Vec<u8>, String> {
     Ok(output.into_inner())
 }
 
+#[cfg(target_os = "windows")]
+fn move_pointer_to_display(_enigo: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetCursorPos(x: i32, y: i32) -> i32;
+    }
 
-fn apply_remote_input(enigo: &mut Enigo, payload: &serde_json::Value) -> Result<(), String> {
+    if unsafe { SetCursorPos(x, y) } != 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "Windows could not move the pointer to the MirroWeb display: {}",
+            std::io::Error::last_os_error()
+        ))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn move_pointer_to_display(enigo: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
+    enigo
+        .move_mouse(x, y, Coordinate::Abs)
+        .map_err(|error| error.to_string())
+}
+
+fn apply_remote_input(
+    enigo: &mut Enigo,
+    payload: &serde_json::Value,
+    display_bounds: Option<DisplayBounds>,
+) -> Result<(), String> {
     validate_input_payload(payload)?;
     match payload["action"].as_str().unwrap_or_default() {
         "move" => {
             let x = payload["x"].as_f64().ok_or("missing x coordinate")?;
             let y = payload["y"].as_f64().ok_or("missing y coordinate")?;
-            let (width, height) = enigo.main_display().map_err(|e| e.to_string())?;
-            if width <= 0 || height <= 0 { return Err("host display has invalid dimensions".into()); }
-            enigo.move_mouse((x * f64::from(width - 1)).round() as i32, (y * f64::from(height - 1)).round() as i32, Coordinate::Abs).map_err(|e| e.to_string())
+            let bounds = display_bounds
+                .ok_or_else(|| "The MirroWeb virtual display is not available for pointer input.".to_owned())?;
+            let (screen_x, screen_y) = bounds.point_from_normalized(x, y)?;
+            move_pointer_to_display(enigo, screen_x, screen_y)
         }
         "button" => {
             let button = match payload["button"].as_str().unwrap_or_default() {
@@ -115,12 +143,13 @@ fn apply_remote_input(enigo: &mut Enigo, payload: &serde_json::Value) -> Result<
 fn release_held_remote_inputs(
     backend: Option<&mut Enigo>,
     held: &mut HashMap<String, serde_json::Value>,
+    display_bounds: Option<DisplayBounds>,
 ) {
     if let Some(backend) = backend {
         for payload in held.values() {
             let mut release = payload.clone();
             release["pressed"] = serde_json::Value::Bool(false);
-            let _ = apply_remote_input(backend, &release);
+            let _ = apply_remote_input(backend, &release, display_bounds);
         }
     }
     held.clear();
@@ -195,7 +224,7 @@ mod input_tests {
             &serde_json::json!({"action":"key","key":"Shift","pressed":true}),
             &mut held,
         );
-        release_held_remote_inputs(None, &mut held);
+        release_held_remote_inputs(None, &mut held, None);
         assert!(held.is_empty());
     }
 
@@ -345,6 +374,8 @@ fn run_pairing(
     let mut held_remote_inputs: HashMap<String, serde_json::Value> = HashMap::new();
     let mut input_backend_attempted = false;
     let mut last_input_event = Instant::now() - Duration::from_secs(1);
+    let mut target_display_bounds: Option<DisplayBounds> = None;
+    let mut last_display_bounds_refresh = Instant::now() - Duration::from_secs(3);
     let mut last_control_state: Option<bool> = None;
     loop {
         if let Some(bridge) = webrtc_bridge.as_ref() {
@@ -354,12 +385,20 @@ fn run_pairing(
             }
         }
         if !control_enabled.load(Ordering::Relaxed) {
-            release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
+            release_held_remote_inputs(
+                input_backend.as_mut(),
+                &mut held_remote_inputs,
+                target_display_bounds,
+            );
             input_backend = None;
             input_backend_attempted = false;
         }
         if stop.load(Ordering::Relaxed) {
-            release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
+            release_held_remote_inputs(
+                input_backend.as_mut(),
+                &mut held_remote_inputs,
+                target_display_bounds,
+            );
             let _ = socket.close(None);
             return Ok(());
         }
@@ -402,7 +441,11 @@ fn run_pairing(
                     }
                     viewer_ready = false;
                     stream_active.store(false, Ordering::Relaxed);
-                    release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
+                    release_held_remote_inputs(
+                input_backend.as_mut(),
+                &mut held_remote_inputs,
+                target_display_bounds,
+            );
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
                     input_backend = None;
                     input_backend_attempted = false;
@@ -420,11 +463,30 @@ fn run_pairing(
                                     Err(error) => { events.send(PairEvent::StreamStatus(format!("Remote control permission unavailable: {error}. On macOS, allow MirroWeb in System Settings → Privacy & Security → Accessibility."))).ok(); },
                                 }
                             }
+                            if is_pointer_move
+                                && last_display_bounds_refresh.elapsed() >= Duration::from_secs(2)
+                            {
+                                last_display_bounds_refresh = Instant::now();
+                                match mirroweb_display_bounds() {
+                                    Ok(bounds) => target_display_bounds = Some(bounds),
+                                    Err(error) => {
+                                        target_display_bounds = None;
+                                        events.send(PairEvent::StreamStatus(format!(
+                                            "Virtual display pointer unavailable: {error}"
+                                        ))).ok();
+                                    }
+                                }
+                            }
+
                             if let Some(backend) = input_backend.as_mut() {
-                                if let Err(error) = apply_remote_input(backend, payload) {
-                                    events.send(PairEvent::StreamStatus(format!("Remote input rejected: {error}"))).ok();
-                                } else {
-                                    track_remote_input(payload, &mut held_remote_inputs);
+                                if !is_pointer_move || target_display_bounds.is_some() {
+                                    if let Err(error) =
+                                        apply_remote_input(backend, payload, target_display_bounds)
+                                    {
+                                        events.send(PairEvent::StreamStatus(format!("Remote input rejected: {error}"))).ok();
+                                    } else {
+                                        track_remote_input(payload, &mut held_remote_inputs);
+                                    }
                                 }
                             }
                         }
@@ -432,7 +494,11 @@ fn run_pairing(
                 }
             }
             Ok(Message::Close(frame)) => {
-                release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
+                release_held_remote_inputs(
+                input_backend.as_mut(),
+                &mut held_remote_inputs,
+                target_display_bounds,
+            );
                 if frame.as_ref().is_some_and(|frame| frame.reason.to_string() == "session_expired") {
                     return Err("Pairing session expired. Generate a new code.".to_owned());
                 }
@@ -442,7 +508,11 @@ fn run_pairing(
             Ok(_) => {}
             Err(WsError::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(error) => {
-                release_held_remote_inputs(input_backend.as_mut(), &mut held_remote_inputs);
+                release_held_remote_inputs(
+                input_backend.as_mut(),
+                &mut held_remote_inputs,
+                target_display_bounds,
+            );
                 return Err(format!("Signaling socket error: {error}"));
             },
         }
