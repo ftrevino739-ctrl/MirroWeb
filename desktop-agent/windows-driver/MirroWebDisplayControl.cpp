@@ -31,7 +31,7 @@ int wmain(int argc, wchar_t* argv[])
     const bool serviceMode = argc == 3 && std::wcscmp(argv[1], L"--service") == 0;
     if (serviceMode) {
         wchar_t* end = nullptr;
-        const unsigned long parentPid = std::wcstoul(argv[2], &end, 10);
+        const unsigned long long parentPid = std::wcstoull(argv[2], &end, 10);
         if (end == argv[2] || *end != L'\0' || parentPid == 0 || parentPid > MAXDWORD) {
             fwprintf(stderr, L"Invalid Host process identifier.\n");
             return 2;
