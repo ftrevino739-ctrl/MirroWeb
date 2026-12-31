@@ -14,8 +14,10 @@ pub fn enable_extended_topology() -> Result<(), String> {
 
     const SDC_TOPOLOGY_EXTEND: u32 = 0x0000_0004;
     const SDC_APPLY: u32 = 0x0000_0080;
-    const SDC_SAVE_TO_DATABASE: u32 = 0x0000_0200;
-    const FLAGS: u32 = SDC_TOPOLOGY_EXTEND | SDC_APPLY | SDC_SAVE_TO_DATABASE;
+    // Do not persist this temporary virtual-monitor topology in the user's
+    // display database. Windows can restore its previous layout when the
+    // MirroWeb software device is removed with the Host process.
+    const FLAGS: u32 = SDC_TOPOLOGY_EXTEND | SDC_APPLY;
 
     #[link(name = "user32")]
     extern "system" {
