@@ -156,7 +156,7 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
         match child.try_wait() {
             Ok(Some(status)) => {
                 return Err(format!(
-                    "MirroWeb display controller exited before Windows enumerated the virtual monitor ({status}). Install the signed MirroWeb display driver package and retry."
+                    "MirroWeb display controller exited before Windows enumerated the virtual monitor ({status}). The bundled driver folder is unsigned; a Microsoft-trusted driver signature is required before Windows can install it."
                 ));
             }
             Ok(None) => {}
@@ -182,7 +182,7 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!(
-                    "Windows did not enumerate the MirroWeb virtual display. Install its signed IddCx driver package, then try again. {error}"
+                    "Windows did not enumerate the MirroWeb virtual display. The bundled driver folder is unsigned; install a Microsoft-signed IddCx package before retrying. {error}"
                 ));
             }
             Err(_) => {}
