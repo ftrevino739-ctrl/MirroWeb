@@ -3,6 +3,7 @@
 #include <conio.h>
 #include <cstdio>
 #include <cwchar>
+#include <string>
 
 struct CreationState {
     HANDLE eventHandle;
@@ -28,6 +29,7 @@ int wmain(int argc, wchar_t* argv[])
     // In service mode the controller stays alive for exactly as long as its Host
     // process. Windows tears down the software device when this process exits.
     HANDLE parentProcess = nullptr;
+    DWORD hostProcessId = GetCurrentProcessId();
     const bool serviceMode = argc == 3 && std::wcscmp(argv[1], L"--service") == 0;
     if (serviceMode) {
         wchar_t* end = nullptr;
@@ -37,7 +39,8 @@ int wmain(int argc, wchar_t* argv[])
             return 2;
         }
 
-        parentProcess = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(parentPid));
+        hostProcessId = static_cast<DWORD>(parentPid);
+        parentProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
         if (!parentProcess) {
             fwprintf(stderr, L"Could not monitor the MirroWeb Host process: %lu\n", GetLastError());
             return 1;
@@ -57,7 +60,11 @@ int wmain(int argc, wchar_t* argv[])
 
     SW_DEVICE_CREATE_INFO createInfo{};
     createInfo.cbSize = sizeof(createInfo);
-    createInfo.pszInstanceId = L"MirroWebDisplayDriver";
+    // Software-device instance IDs must be unique within their enumerator.
+    // The INF hardware IDs remain stable so Windows can match the same driver package.
+    const std::wstring instanceId =
+        std::wstring(L"MirroWebDisplayDriver-") + std::to_wstring(hostProcessId);
+    createInfo.pszInstanceId = instanceId.c_str();
     createInfo.pszzHardwareIds = L"MirroWebDisplayDriver\0\0";
     createInfo.pszzCompatibleIds = L"MirroWebDisplayDriver\0\0";
     createInfo.pszDeviceDescription = L"MirroWeb Virtual Display";
