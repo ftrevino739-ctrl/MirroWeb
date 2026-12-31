@@ -173,7 +173,7 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(format!(
-                    "Windows did not enumerate the MirroWeb virtual display. The bundled driver folder is unsigned; install a Microsoft-signed IddCx package before retrying. {error}"
+                    "Windows could not prepare the MirroWeb extended display. The bundled driver folder is unsigned; install a Microsoft-signed IddCx package before retrying. {error}"
                 ));
             }
             Err(_) => {}
