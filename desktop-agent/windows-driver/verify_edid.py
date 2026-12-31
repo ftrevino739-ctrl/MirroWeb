@@ -83,6 +83,14 @@ driver_dir = Path(__file__).parent
 inf_source = (driver_dir / "MirroWebDisplayDriver.inf").read_text(encoding="utf-8-sig")
 controller_source = (driver_dir / "MirroWebDisplayControl.cpp").read_text(encoding="utf-8-sig")
 display_source = (driver_dir.parent / "src" / "display.rs").read_text(encoding="utf-8-sig")
+main_source = (driver_dir.parent / "src" / "main.rs").read_text(encoding="utf-8-sig")
+
+if "pub fn enable_extended_topology()" not in display_source:
+    raise SystemExit("FAIL: Windows Host is missing its extended-topology activation function")
+if "SDC_TOPOLOGY_EXTEND" not in display_source or "SDC_APPLY" not in display_source:
+    raise SystemExit("FAIL: Windows Host no longer requests and applies the extended-desktop topology")
+if "display::enable_extended_topology()" not in main_source:
+    raise SystemExit("FAIL: virtual display startup does not activate the Windows extended-desktop topology")
 
 inf_ids = set(re.findall(
     r"^\s*%DeviceName%=MirroWebDevice_Install,\s*([^;\s]+)",
@@ -108,5 +116,5 @@ if 'pEndPointFriendlyName = L"MirroWeb Virtual Display"' not in source:
 
 print(
     f"PASS: {vendor} / {monitor_name}, valid 128-byte EDID; "
-    "EDID, fallback, and IddCx modes match; INF hardware ID matches controller"
+    "EDID, fallback, and IddCx modes match; INF hardware ID matches controller; Host activates Extend"
 )
