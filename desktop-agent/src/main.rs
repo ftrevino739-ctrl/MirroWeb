@@ -151,6 +151,10 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
         .map_err(|error| format!("Could not start the MirroWeb display controller: {error}"))?;
 
     let deadline = Instant::now() + Duration::from_secs(15);
+    let mut topology_enabled = false;
+    let mut next_topology_attempt = Instant::now();
+    let mut last_display_error =
+        "Windows has not applied the MirroWeb extended-desktop topology yet.".to_owned();
 
     loop {
         match child.try_wait() {
@@ -168,18 +172,34 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
             }
         }
 
-        match display::prepare_mirroweb_extended_display() {
-            Ok(_) => return Ok(child),
-            Err(error) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let status = child.wait().ok();
-                let diagnostics = read_display_controller_output(&mut child);
-                return Err(format!(
-                    "Windows could not prepare the MirroWeb extended display within 15 seconds (controller exit: {}).{diagnostics} {error}",
-                    status.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned())
-                ));
+        // Apply the topology once after the software device arrives. Retrying the
+        // whole preparation every 200 ms would repeatedly reset Windows' display
+        // topology while we are only waiting for the new HMONITOR/frame to appear.
+        if !topology_enabled && Instant::now() >= next_topology_attempt {
+            match display::enable_extended_topology() {
+                Ok(()) => topology_enabled = true,
+                Err(error) => {
+                    last_display_error = error;
+                    next_topology_attempt = Instant::now() + Duration::from_secs(1);
+                }
             }
-            Err(_) => {}
+        }
+
+        if topology_enabled {
+            match display::verify_mirroweb_extended_display_ready() {
+                Ok(_) => return Ok(child),
+                Err(error) => last_display_error = error,
+            }
+        }
+
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let status = child.wait().ok();
+            let diagnostics = read_display_controller_output(&mut child);
+            return Err(format!(
+                "Windows could not prepare the MirroWeb extended display within 15 seconds (controller exit: {}).{diagnostics} {last_display_error}",
+                status.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned())
+            ));
         }
 
         thread::sleep(Duration::from_millis(200));
