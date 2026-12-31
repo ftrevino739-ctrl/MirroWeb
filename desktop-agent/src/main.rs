@@ -260,12 +260,24 @@ impl MirroWebHost {
                 .map(|controller| controller.try_wait());
             match controller_status {
                 Some(Ok(None)) => {
-                    self.begin_pairing_connection(ctx);
-                    return;
+                    if display::mirroweb_display_bounds().is_ok() {
+                        self.begin_pairing_connection(ctx);
+                        return;
+                    }
+
+                    // A live helper without an enumerated MirroWeb output is stale.
+                    // Remove its software device before attempting a fresh start.
+                    if let Some(mut controller) = self.display_controller.take() {
+                        let _ = controller.kill();
+                        let _ = controller.wait();
+                    }
                 }
                 Some(Ok(Some(_))) => self.display_controller = None,
                 Some(Err(error)) => {
-                    self.display_controller = None;
+                    if let Some(mut controller) = self.display_controller.take() {
+                        let _ = controller.kill();
+                        let _ = controller.wait();
+                    }
                     self.status = format!("Could not check the virtual display controller: {error}");
                     return;
                 }
