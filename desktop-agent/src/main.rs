@@ -254,19 +254,22 @@ impl MirroWebHost {
         {
             if self.display_start_pending { return; }
 
-            if let Some(controller) = self.display_controller.as_mut() {
-                match controller.try_wait() {
-                    Ok(None) => {
-                        self.begin_pairing_connection(ctx);
-                        return;
-                    }
-                    Ok(Some(_)) => self.display_controller = None,
-                    Err(error) => {
-                        self.display_controller = None;
-                        self.status = format!("Could not check the virtual display controller: {error}");
-                        return;
-                    }
+            let controller_status = self
+                .display_controller
+                .as_mut()
+                .map(|controller| controller.try_wait());
+            match controller_status {
+                Some(Ok(None)) => {
+                    self.begin_pairing_connection(ctx);
+                    return;
                 }
+                Some(Ok(Some(_))) => self.display_controller = None,
+                Some(Err(error)) => {
+                    self.display_controller = None;
+                    self.status = format!("Could not check the virtual display controller: {error}");
+                    return;
+                }
+                None => {}
             }
 
             let (tx, rx) = mpsc::channel();
@@ -498,7 +501,7 @@ impl eframe::App for MirroWebHost {
                     }
                     if self.pairing_start_pending() {
                         ui.spinner();
-                        if ui.button("Stop session").clicked() {
+                        if self.pairing_pending && ui.button("Stop session").clicked() {
                             self.stop_session();
                         }
                     }
