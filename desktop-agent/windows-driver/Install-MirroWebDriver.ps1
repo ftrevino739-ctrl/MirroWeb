@@ -89,7 +89,11 @@ $principal = [Security.Principal.WindowsPrincipal]::new($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     try {
         $argumentLine = '-NoLogo -NoProfile -File "' + $PSCommandPath + '"'
-        $elevated = Start-Process -FilePath (Join-Path $PSHOME "powershell.exe") -Verb RunAs -ArgumentList $argumentLine -Wait -PassThru
+        $currentPowerShell = (Get-Process -Id $PID).Path
+        if ([string]::IsNullOrWhiteSpace($currentPowerShell) -or -not (Test-Path -LiteralPath $currentPowerShell -PathType Leaf)) {
+            throw "Could not locate the current PowerShell executable for the elevated installation step."
+        }
+        $elevated = Start-Process -FilePath $currentPowerShell -Verb RunAs -ArgumentList $argumentLine -Wait -PassThru
         exit $elevated.ExitCode
     }
     catch {
