@@ -167,27 +167,8 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
             }
         }
 
-        match display::mirroweb_display_bounds() {
-            Ok(_) => {
-                if let Err(error) = display::enable_extended_topology() {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "Windows detected the MirroWeb virtual monitor but could not activate it as an extended desktop: {error}"
-                    ));
-                }
-
-                // Applying the Extend topology is the point at which Windows
-                // begins composing an independent desktop for the virtual output.
-                if let Err(error) = display::verify_mirroweb_capture_ready() {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(format!(
-                        "Windows enumerated the MirroWeb virtual monitor, but DXGI could not capture its first frame. The browser session was not started: {error}"
-                    ));
-                }
-                return Ok(child);
-            }
+        match display::prepare_mirroweb_extended_display() {
+            Ok(_) => return Ok(child),
             Err(error) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -277,16 +258,23 @@ impl MirroWebHost {
                 .map(|controller| controller.try_wait());
             match controller_status {
                 Some(Ok(None)) => {
-                    if display::mirroweb_display_bounds().is_ok() {
-                        self.begin_pairing_connection(ctx);
-                        return;
-                    }
-
-                    // A live helper without an enumerated MirroWeb output is stale.
-                    // Remove its software device before attempting a fresh start.
-                    if let Some(mut controller) = self.display_controller.take() {
-                        let _ = controller.kill();
-                        let _ = controller.wait();
+                    match display::prepare_mirroweb_extended_display() {
+                        Ok(_) => {
+                            self.begin_pairing_connection(ctx);
+                            return;
+                        }
+                        Err(error) => {
+                            // A live helper without a usable extended display is stale.
+                            // Remove its software device and report the actual activation error.
+                            if let Some(mut controller) = self.display_controller.take() {
+                                let _ = controller.kill();
+                                let _ = controller.wait();
+                            }
+                            self.status = format!(
+                                "The existing MirroWeb display could not be reactivated: {error}"
+                            );
+                            return;
+                        }
                     }
                 }
                 Some(Ok(Some(_))) => self.display_controller = None,
