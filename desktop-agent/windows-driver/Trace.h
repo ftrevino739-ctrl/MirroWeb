@@ -18,7 +18,7 @@ Environment:
 //
 // Define the tracing flags.
 //
-// Tracing GUID - b254994f-46e6-4718-80a0-0a3aa50d6ce4
+// Tracing GUID - b254994f-46e6-4718-80a0-0a3aa50d6ce5
 //
 
 #define WPP_CONTROL_GUIDS                                              \
