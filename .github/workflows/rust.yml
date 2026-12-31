@@ -217,7 +217,27 @@ jobs:
           Copy-Item desktop-agent/target/release/mirroweb-host.exe dist/windows/portable/
           Copy-Item $displayController dist/windows/portable/
           Copy-Item desktop-agent/README.md dist/windows/portable/README.md
-          Compress-Archive -Path dist/windows/portable/* -DestinationPath dist/windows/MirroWeb-Host-Windows-x64.zip
+          $zipPath = 'dist/windows/MirroWeb-Host-Windows-x64.zip'
+          Compress-Archive -Path dist/windows/portable/* -DestinationPath $zipPath
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $PWD $zipPath))
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
+            $requiredEntries = @(
+              'mirroweb-host.exe',
+              'MirroWebDisplayControl.exe',
+              'driver/MirroWebDisplayDriver.inf',
+              'driver/MirroWebDisplayDriver.dll',
+              'driver/mirrowebdisplaydriver.cat',
+              'driver/INSTALLATION-STATUS.txt'
+            )
+            foreach ($entry in $requiredEntries) {
+              if ($entries -notcontains $entry) { throw "The Windows ZIP is missing required file: $entry" }
+            }
+            Write-Host "Verified all $($requiredEntries.Count) required Host, controller, and driver package entries in the Windows ZIP."
+          } finally {
+            $archive.Dispose()
+          }
           choco install innosetup --no-progress -y
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
           if (-not (Test-Path $iscc)) { throw 'Inno Setup compiler was not found.' }
