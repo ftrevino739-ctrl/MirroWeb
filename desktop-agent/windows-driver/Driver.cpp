@@ -27,11 +27,11 @@ using namespace Microsoft::WRL;
 static constexpr DWORD IDD_SAMPLE_MONITOR_COUNT = 1; // If monitor count > ARRAYSIZE(s_SampleMonitors), we create edid-less monitors
 
 // Default modes reported for edid-less monitors. The first mode is set as preferred
-static const struct IndirectSampleMonitor::SampleMonitorMode s_SampleDefaultModes[] = 
+static const struct IndirectSampleMonitor::SampleMonitorMode s_SampleDefaultModes[] =
 {
     { 1920, 1080, 60 },
     { 1600,  900, 60 },
-    { 1024,  768, 75 },
+    { 1280,  720, 60 },
 };
 
 // FOR SAMPLE PURPOSES ONLY, Static info about monitors that will be reported to OS
