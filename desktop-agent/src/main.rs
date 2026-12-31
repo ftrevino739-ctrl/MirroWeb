@@ -168,7 +168,16 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
         }
 
         match display::mirroweb_display_bounds() {
-            Ok(_) => return Ok(child),
+            Ok(_) => {
+                if let Err(error) = display::verify_mirroweb_capture_ready() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "Windows enumerated the MirroWeb virtual monitor, but DXGI could not capture its first frame. The browser session was not started: {error}"
+                    ));
+                }
+                return Ok(child);
+            }
             Err(error) if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
