@@ -28,10 +28,10 @@ int wmain(int argc, wchar_t* argv[])
     // In service mode the controller stays alive for exactly as long as its Host
     // process. Windows tears down the software device when this process exits.
     HANDLE parentProcess = nullptr;
-    const bool serviceMode = argc == 3 && wcscmp(argv[1], L"--service") == 0;
+    const bool serviceMode = argc == 3 && std::wcscmp(argv[1], L"--service") == 0;
     if (serviceMode) {
         wchar_t* end = nullptr;
-        const unsigned long parentPid = wcstoul(argv[2], &end, 10);
+        const unsigned long parentPid = std::wcstoul(argv[2], &end, 10);
         if (end == argv[2] || *end != L'\0' || parentPid == 0 || parentPid > MAXDWORD) {
             fwprintf(stderr, L"Invalid Host process identifier.\n");
             return 2;
