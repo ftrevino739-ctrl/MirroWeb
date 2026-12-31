@@ -640,6 +640,49 @@ fn main() -> eframe::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{save_config, validate_signaling_url, HostConfig, DEFAULT_SIGNALING_URL};
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn captures_both_display_controller_output_streams() {
+        use std::io::Cursor;
+
+        let mut diagnostics = String::new();
+        super::append_display_controller_stream(
+            "stdout",
+            Some(Cursor::new(b"virtual display device created\\n".to_vec())),
+            &mut diagnostics,
+        );
+        super::append_display_controller_stream(
+            "stderr",
+            Some(Cursor::new(b"device start failed\\n".to_vec())),
+            &mut diagnostics,
+        );
+
+        assert_eq!(
+            diagnostics,
+            " Controller stdout: virtual display device created Controller stderr: device start failed"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn ignores_empty_display_controller_output_streams() {
+        use std::io::Cursor;
+
+        let mut diagnostics = String::new();
+        super::append_display_controller_stream(
+            "stdout",
+            Some(Cursor::new(b"  \\n".to_vec())),
+            &mut diagnostics,
+        );
+        super::append_display_controller_stream::<Cursor<Vec<u8>>>(
+            "stderr",
+            None,
+            &mut diagnostics,
+        );
+
+        assert!(diagnostics.is_empty());
+    }
+
 
     #[test]
     fn accepts_empty_server_until_configured() {
