@@ -97,12 +97,31 @@ prepare_start = display_source.index("pub fn prepare_mirroweb_extended_display()
 prepare_end = display_source.index("\n}", prepare_start)
 prepare_body = display_source[prepare_start:prepare_end]
 topology_index = prepare_body.find("enable_extended_topology()?")
-bounds_index = prepare_body.find("mirroweb_display_bounds()?")
-capture_index = prepare_body.find("verify_mirroweb_capture_ready()?")
-if not (0 <= topology_index < bounds_index < capture_index):
-    raise SystemExit("FAIL: Host must activate Extend before querying active monitor bounds and verifying DXGI capture")
+ready_index = prepare_body.find("verify_mirroweb_extended_display_ready()")
+if not (0 <= topology_index < ready_index):
+    raise SystemExit("FAIL: Host must apply Extend before checking virtual monitor readiness")
+
+ready_start = display_source.index("pub fn verify_mirroweb_extended_display_ready()")
+ready_end = display_source.index("\n}", ready_start)
+ready_body = display_source[ready_start:ready_end]
+bounds_index = ready_body.find("mirroweb_display_bounds()?")
+capture_index = ready_body.find("verify_mirroweb_capture_ready()?")
+if not (0 <= bounds_index < capture_index):
+    raise SystemExit("FAIL: Host must find the active virtual monitor before validating its first DXGI frame")
+
 if "display::prepare_mirroweb_extended_display()" not in main_source:
-    raise SystemExit("FAIL: virtual display startup does not require the extended-display readiness check")
+    raise SystemExit("FAIL: reconnect path does not require the extended-display readiness check")
+if "display::enable_extended_topology()" not in main_source or "display::verify_mirroweb_extended_display_ready()" not in main_source:
+    raise SystemExit("FAIL: Windows startup does not separately apply Extend and poll the virtual display")
+controller_start = main_source.index("fn start_virtual_display_controller()")
+controller_end = main_source.index("\n}", controller_start)
+controller_body = main_source[controller_start:controller_end]
+startup_topology_index = controller_body.find("display::enable_extended_topology()")
+startup_ready_index = controller_body.find("display::verify_mirroweb_extended_display_ready()")
+if not (0 <= startup_topology_index < startup_ready_index):
+    raise SystemExit("FAIL: Windows startup must apply Extend before polling monitor bounds and DXGI capture")
+if "if !topology_enabled" not in controller_body or "next_topology_attempt" not in controller_body:
+    raise SystemExit("FAIL: Windows startup must avoid repeatedly reapplying an already-enabled display topology")
 
 inf_ids = set(re.findall(
     r"^\s*%DeviceName%=MirroWebDevice_Install,\s*([^;\s]+)",
