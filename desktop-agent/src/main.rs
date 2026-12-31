@@ -188,22 +188,24 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
 
 
 #[cfg(target_os = "windows")]
-fn read_display_controller_output(child: &mut std::process::Child) -> String {
-    use std::io::Read;
-
-    let mut diagnostics = String::new();
-    for (label, stream) in [
-        ("stdout", child.stdout.take()),
-        ("stderr", child.stderr.take()),
-    ] {
-        if let Some(mut stream) = stream {
-            let mut output = String::new();
-            if stream.read_to_string(&mut output).is_ok() && !output.trim().is_empty() {
-                diagnostics.push_str(&format!(" Controller {label}: {}", output.trim()));
-            }
+fn append_display_controller_stream<T: std::io::Read>(
+    label: &str,
+    stream: Option<T>,
+    diagnostics: &mut String,
+) {
+    if let Some(mut stream) = stream {
+        let mut output = String::new();
+        if stream.read_to_string(&mut output).is_ok() && !output.trim().is_empty() {
+            diagnostics.push_str(&format!(" Controller {label}: {}", output.trim()));
         }
     }
+}
 
+#[cfg(target_os = "windows")]
+fn read_display_controller_output(child: &mut std::process::Child) -> String {
+    let mut diagnostics = String::new();
+    append_display_controller_stream("stdout", child.stdout.take(), &mut diagnostics);
+    append_display_controller_stream("stderr", child.stderr.take(), &mut diagnostics);
     diagnostics
 }
 
