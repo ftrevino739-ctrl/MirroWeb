@@ -67,12 +67,31 @@ fn capture_jpeg() -> Result<Vec<u8>, String> {
 
 #[cfg(target_os = "windows")]
 fn move_pointer_to_display(_enigo: &mut Enigo, x: i32, y: i32) -> Result<(), String> {
+    use std::ffi::c_void;
+
+    const DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE: *mut c_void = (-3isize) as *mut c_void;
+
     #[link(name = "user32")]
     extern "system" {
         fn SetCursorPos(x: i32, y: i32) -> i32;
+        fn SetThreadDpiAwarenessContext(context: *mut c_void) -> *mut c_void;
     }
 
-    if unsafe { SetCursorPos(x, y) } != 0 {
+    // XCap reports physical-pixel monitor coordinates. Match that coordinate space
+    // for this call, then restore the Host thread's previous DPI-awareness context.
+    let previous = unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE)
+    };
+    if previous.is_null() {
+        return Err("Windows could not enable per-monitor DPI awareness for pointer input.".to_owned());
+    }
+
+    let moved = unsafe { SetCursorPos(x, y) };
+    unsafe {
+        SetThreadDpiAwarenessContext(previous);
+    }
+
+    if moved != 0 {
         Ok(())
     } else {
         Err(format!(
@@ -442,10 +461,10 @@ fn run_pairing(
                     viewer_ready = false;
                     stream_active.store(false, Ordering::Relaxed);
                     release_held_remote_inputs(
-                input_backend.as_mut(),
-                &mut held_remote_inputs,
-                target_display_bounds,
-            );
+                        input_backend.as_mut(),
+                        &mut held_remote_inputs,
+                        target_display_bounds,
+                    );
                     events.send(PairEvent::StreamStatus("Browser disconnected. Screen capture paused.".into())).ok();
                     input_backend = None;
                     input_backend_attempted = false;
@@ -495,10 +514,10 @@ fn run_pairing(
             }
             Ok(Message::Close(frame)) => {
                 release_held_remote_inputs(
-                input_backend.as_mut(),
-                &mut held_remote_inputs,
-                target_display_bounds,
-            );
+                    input_backend.as_mut(),
+                    &mut held_remote_inputs,
+                    target_display_bounds,
+                );
                 if frame.as_ref().is_some_and(|frame| frame.reason.to_string() == "session_expired") {
                     return Err("Pairing session expired. Generate a new code.".to_owned());
                 }
@@ -509,10 +528,10 @@ fn run_pairing(
             Err(WsError::Io(error)) if matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(error) => {
                 release_held_remote_inputs(
-                input_backend.as_mut(),
-                &mut held_remote_inputs,
-                target_display_bounds,
-            );
+                    input_backend.as_mut(),
+                    &mut held_remote_inputs,
+                    target_display_bounds,
+                );
                 return Err(format!("Signaling socket error: {error}"));
             },
         }
