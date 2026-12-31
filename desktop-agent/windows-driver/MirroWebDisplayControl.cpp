@@ -32,18 +32,18 @@ int wmain(int argc, wchar_t* argv[])
     if (serviceMode) {
         wchar_t* end = nullptr;
         const unsigned long parentPid = wcstoul(argv[2], &end, 10);
-        if (end == argv[2] || *end != L'\\0' || parentPid == 0 || parentPid > MAXDWORD) {
-            fwprintf(stderr, L"Invalid Host process identifier.\\n");
+        if (end == argv[2] || *end != L'\0' || parentPid == 0 || parentPid > MAXDWORD) {
+            fwprintf(stderr, L"Invalid Host process identifier.\n");
             return 2;
         }
 
         parentProcess = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(parentPid));
         if (!parentProcess) {
-            fwprintf(stderr, L"Could not monitor the MirroWeb Host process: %lu\\n", GetLastError());
+            fwprintf(stderr, L"Could not monitor the MirroWeb Host process: %lu\n", GetLastError());
             return 1;
         }
     } else if (argc != 1) {
-        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid>]\\n");
+        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid>]\n");
         return 2;
     }
 
@@ -51,6 +51,7 @@ int wmain(int argc, wchar_t* argv[])
     state.eventHandle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!state.eventHandle) {
         fwprintf(stderr, L"CreateEventW failed: %lu\n", GetLastError());
+        if (parentProcess) CloseHandle(parentProcess);
         return 1;
     }
 
@@ -90,18 +91,29 @@ int wmain(int argc, wchar_t* argv[])
             waitResult, state.result);
         SwDeviceClose(device);
         CloseHandle(state.eventHandle);
+        if (parentProcess) CloseHandle(parentProcess);
         return 1;
     }
 
-    wprintf(L"Device created. The display driver must be installed and signed for Windows to enumerate the monitor.\n");
-    wprintf(L"Press Q to disconnect the virtual display.\n");
-    int key = 0;
-    do {
-        key = _getch();
-    } while (key != 'q' && key != 'Q');
+    wprintf(L"MirroWeb virtual display device created.\n");
+    if (serviceMode) {
+        // The helper holds the software-device handle until Host exits. This also
+        // prevents an orphaned virtual monitor if the user closes the Host app.
+        const DWORD parentWait = WaitForSingleObject(parentProcess, INFINITE);
+        if (parentWait != WAIT_OBJECT_0) {
+            fwprintf(stderr, L"Could not observe MirroWeb Host shutdown: %lu\n", GetLastError());
+        }
+    } else {
+        wprintf(L"Press Q to disconnect the virtual display.\n");
+        int key = 0;
+        do {
+            key = _getch();
+        } while (key != 'q' && key != 'Q');
+    }
 
     SwDeviceClose(device);
     CloseHandle(state.eventHandle);
+    if (parentProcess) CloseHandle(parentProcess);
     wprintf(L"MirroWeb virtual display disconnected.\n");
     return 0;
 }
