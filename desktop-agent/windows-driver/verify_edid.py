@@ -111,17 +111,18 @@ if not (0 <= bounds_index < capture_index):
 
 if "display::prepare_mirroweb_extended_display()" not in main_source:
     raise SystemExit("FAIL: reconnect path does not require the extended-display readiness check")
-if "display::enable_extended_topology()" not in main_source or "display::verify_mirroweb_extended_display_ready()" not in main_source:
-    raise SystemExit("FAIL: Windows startup does not separately apply Extend and poll the virtual display")
+if "display::enable_extended_topology()" not in main_source or "display::mirroweb_display_bounds()" not in main_source or "display::verify_mirroweb_capture_ready()" not in main_source:
+    raise SystemExit("FAIL: Windows startup does not activate Extend, wait for the active MirroWeb output, and verify its first frame")
 controller_start = main_source.index("fn start_virtual_display_controller()")
 controller_end = main_source.index("\n}", controller_start)
 controller_body = main_source[controller_start:controller_end]
 startup_topology_index = controller_body.find("display::enable_extended_topology()")
-startup_ready_index = controller_body.find("display::verify_mirroweb_extended_display_ready()")
-if not (0 <= startup_topology_index < startup_ready_index):
-    raise SystemExit("FAIL: Windows startup must apply Extend before polling monitor bounds and DXGI capture")
-if "if !topology_enabled" not in controller_body or "next_topology_attempt" not in controller_body:
-    raise SystemExit("FAIL: Windows startup must avoid repeatedly reapplying an already-enabled display topology")
+startup_bounds_index = controller_body.find("display::mirroweb_display_bounds()")
+startup_capture_index = controller_body.find("display::verify_mirroweb_capture_ready()")
+if not (0 <= startup_topology_index < startup_bounds_index < startup_capture_index):
+    raise SystemExit("FAIL: Windows startup must apply Extend, wait for the active MirroWeb monitor, then verify a DXGI frame")
+if "if !monitor_enumerated" not in controller_body or "next_topology_attempt" not in controller_body:
+    raise SystemExit("FAIL: Windows startup must retry topology until the IddCx monitor is enumerated, at a bounded interval")
 
 inf_ids = set(re.findall(
     r"^\s*%DeviceName%=MirroWebDevice_Install,\s*([^;\s]+)",
