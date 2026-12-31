@@ -106,6 +106,48 @@ pub fn create_mirroweb_video_recorder() -> Result<(VideoRecorder, FrameReceiver)
     recorder.map_err(|error| format!("Could not open the MirroWeb display capture stream: {error}"))
 }
 
+/// Prove that the named MirroWeb output can deliver a real DXGI frame before pairing.
+pub fn verify_mirroweb_capture_ready() -> Result<(), String> {
+    use std::time::Duration;
+
+    let (recorder, receiver) = create_mirroweb_video_recorder()?;
+    recorder
+        .start()
+        .map_err(|error| format!("Could not start MirroWeb DXGI capture: {error}"))?;
+
+    let frame_result = receiver.recv_timeout(Duration::from_secs(5));
+    let stop_result = recorder.stop();
+
+    let frame = frame_result.map_err(|error| match error {
+        std::sync::mpsc::RecvTimeoutError::Timeout => {
+            "DXGI did not deliver a frame from the MirroWeb virtual monitor within five seconds.".to_owned()
+        }
+        std::sync::mpsc::RecvTimeoutError::Disconnected => {
+            "The MirroWeb DXGI capture stream disconnected before its first frame.".to_owned()
+        }
+    })?;
+
+    stop_result.map_err(|error| {
+        format!("Could not stop the MirroWeb DXGI capture preflight cleanly: {error}")
+    })?;
+
+    let expected_bytes = (frame.width as usize)
+        .checked_mul(frame.height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+        .ok_or_else(|| "The MirroWeb capture frame dimensions overflowed.".to_owned())?;
+
+    if frame.width == 0 || frame.height == 0 || frame.raw.len() != expected_bytes {
+        return Err(format!(
+            "DXGI returned an invalid MirroWeb frame ({}x{}, {} bytes).",
+            frame.width,
+            frame.height,
+            frame.raw.len()
+        ));
+    }
+
+    Ok(())
+}
+
 /// Return the current global desktop rectangle for the output mirrored in the browser.
 pub fn mirroweb_display_bounds() -> Result<DisplayBounds, String> {
     let monitor = find_target_monitor()?;
