@@ -1,4 +1,6 @@
-use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+use enigo::{Axis, Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+#[cfg(not(target_os = "windows"))]
+use enigo::Coordinate;
 use image::{codecs::jpeg::JpegEncoder, ImageBuffer, Rgba};
 use serde::Deserialize;
 use std::{
