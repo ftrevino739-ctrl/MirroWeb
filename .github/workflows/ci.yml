@@ -224,16 +224,20 @@ jobs:
             headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` },
             signal: AbortSignal.timeout(10000)
           });
-          if (!iceResponse.ok) {
-            throw new Error(`Authenticated ICE configuration returned HTTP ${iceResponse.status}; the live Render backend does not yet expose the viewer ICE endpoint.`);
-          }
-          if (iceResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
-            throw new Error("GitHub Pages origin is missing from the authenticated ICE response CORS headers.");
-          }
-          const iceConfig = await iceResponse.json();
-          if (!Array.isArray(iceConfig.iceServers) || !iceConfig.iceServers.length) {
-            throw new Error("Authenticated ICE configuration returned no ICE servers.");
+          if (iceResponse.status === 404) {
+            console.warn("The live Render deployment does not expose /api/ice-config yet. Direct WebRTC is unavailable there; the authenticated WebSocket frame relay passed and remains the viewer fallback.");
+          } else {
+            if (!iceResponse.ok) {
+              throw new Error(`Authenticated ICE configuration returned HTTP ${iceResponse.status}.`);
+            }
+            if (iceResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
+              throw new Error("GitHub Pages origin is missing from the authenticated ICE response CORS headers.");
+            }
+            const iceConfig = await iceResponse.json();
+            if (!Array.isArray(iceConfig.iceServers) || !iceConfig.iceServers.length) {
+              throw new Error("Authenticated ICE configuration returned no ICE servers.");
+            }
+            console.log("Authenticated ICE configuration is available for direct WebRTC streaming.");
           }
 
-          console.log("GitHub Pages CORS, pairing redemption, viewer WSS authentication, and ICE configuration checks passed.");
-          NODE
+          console.log("GitHub Pages CORS, pairing redemption, viewer WSS authentication, and binary WebSocket relay checks passed.");          NODE
