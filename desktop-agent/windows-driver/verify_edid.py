@@ -219,6 +219,12 @@ for marker in elevation_markers:
 
 controller_main_start = controller_source.index("int wmain(")
 controller_main = controller_source[controller_main_start:]
+callback_failure_start = controller_source.index("if (waitResult != WAIT_OBJECT_0 || FAILED(state.result))")
+callback_failure_end = controller_source.index('wprintf(L"MirroWeb virtual display device created.")', callback_failure_start)
+callback_failure_body = controller_source[callback_failure_start:callback_failure_end]
+if "if (launcherProcess) CloseHandle(launcherProcess);" not in callback_failure_body:
+    raise SystemExit("FAIL: display controller must release its elevated-launcher handle when PnP initialization fails")
+
 elevation_check_index = controller_main.find("if (elevationState == 0)")
 device_create_index = controller_main.find("SwDeviceCreate(")
 if not (0 <= elevation_check_index < device_create_index):
