@@ -195,6 +195,33 @@ controller_match = re.search(
 if not controller_match:
     raise SystemExit("FAIL: software device hardware IDs are missing from the controller")
 controller_ids = controller_match.group(1).split(r"\0")[0]
+
+# SwDeviceCreate requires administrator access. The display controller must
+# request UAC elevation itself while keeping the Rust Host at normal integrity.
+elevation_markers = [
+    '#include <shellapi.h>',
+    'static int GetElevationState()',
+    'GetTokenInformation(',
+    'TokenElevation',
+    'static int RelaunchElevatedAndWait(',
+    'executeInfo.lpVerb = L"runas"',
+    'SEE_MASK_NOCLOSEPROCESS',
+    'ShellExecuteExW(&executeInfo)',
+    'GetExitCodeProcess(executeInfo.hProcess',
+]
+for marker in elevation_markers:
+    if marker not in controller_source:
+        raise SystemExit(f"FAIL: display controller is missing its scoped UAC elevation check: {marker}")
+
+controller_main_start = controller_source.index("int wmain(")
+controller_main = controller_source[controller_main_start:]
+elevation_check_index = controller_main.find("if (elevationState == 0)")
+device_create_index = controller_main.find("SwDeviceCreate(")
+if not (0 <= elevation_check_index < device_create_index):
+    raise SystemExit("FAIL: display controller must obtain administrator access before calling SwDeviceCreate")
+if "return RelaunchElevatedAndWait(parameters);" not in controller_main:
+    raise SystemExit("FAIL: unelevated display controller must relay the elevated helper exit status")
+
 if controller_ids not in inf_ids:
     raise SystemExit(
         f"FAIL: controller hardware ID {controller_ids!r} is not declared in the INF model list: {sorted(inf_ids)}"
