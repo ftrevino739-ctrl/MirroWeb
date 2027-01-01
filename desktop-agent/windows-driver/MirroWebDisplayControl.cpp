@@ -220,6 +220,7 @@ int wmain(int argc, wchar_t* argv[])
             waitResult, state.result);
         SwDeviceClose(device);
         CloseHandle(state.eventHandle);
+        if (launcherProcess) CloseHandle(launcherProcess);
         if (parentProcess) CloseHandle(parentProcess);
         return 1;
     }
