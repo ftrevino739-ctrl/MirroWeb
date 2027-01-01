@@ -177,9 +177,14 @@ extern "C" NTSTATUS DriverEntry(
     Status = WdfDriverCreate(pDriverObject, pRegistryPath, &Attributes, &Config, WDF_NO_HANDLE);
     if (!NT_SUCCESS(Status))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "WdfDriverCreate failed with status 0x%08X",
+            static_cast<ULONG>(Status));
         return Status;
     }
 
+    TraceEvents(TRACE_LEVEL_INFORMATION, TRACE_DRIVER,
+        "MirroWeb IddCx driver framework initialized");
     return Status;
 }
 
@@ -215,6 +220,9 @@ NTSTATUS IddSampleDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT pDeviceInit)
     Status = IddCxDeviceInitConfig(pDeviceInit, &IddConfig);
     if (!NT_SUCCESS(Status))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "IddCxDeviceInitConfig failed with status 0x%08X",
+            static_cast<ULONG>(Status));
         return Status;
     }
 
@@ -234,10 +242,24 @@ NTSTATUS IddSampleDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT pDeviceInit)
     Status = WdfDeviceCreate(&pDeviceInit, &Attr, &Device);
     if (!NT_SUCCESS(Status))
     {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "WdfDeviceCreate failed with status 0x%08X",
+            static_cast<ULONG>(Status));
         return Status;
     }
 
     Status = IddCxDeviceInitialize(Device);
+    if (!NT_SUCCESS(Status))
+    {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "IddCxDeviceInitialize failed with status 0x%08X",
+            static_cast<ULONG>(Status));
+    }
+    else
+    {
+        TraceEvents(TRACE_LEVEL_INFORMATION, TRACE_DRIVER,
+            "MirroWeb IddCx device initialized");
+    }
 
     // Create a new device context object and attach it to the WDF device object
     auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(Device);
@@ -319,16 +341,47 @@ HRESULT Direct3DDevice::Init()
 SwapChainProcessor::SwapChainProcessor(IDDCX_SWAPCHAIN hSwapChain, shared_ptr<Direct3DDevice> Device, HANDLE NewFrameEvent)
     : m_hSwapChain(hSwapChain), m_Device(Device), m_hAvailableBufferEvent(NewFrameEvent)
 {
-    m_hTerminateEvent.Attach(CreateEvent(nullptr, FALSE, FALSE, nullptr));
+    if (!NewFrameEvent)
+    {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "IddCx assigned a swap chain without a frame-available event");
+        return;
+    }
 
-    // Immediately create and run the swap-chain processing thread, passing 'this' as the thread parameter
-    m_hThread.Attach(CreateThread(nullptr, 0, RunThread, this, 0, nullptr));
+    HANDLE TerminateEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+    if (!TerminateEvent)
+    {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "CreateEvent failed for IddCx swap-chain termination with Win32 error 0x%08X",
+            static_cast<ULONG>(GetLastError()));
+        return;
+    }
+    m_hTerminateEvent.Attach(TerminateEvent);
+
+    // Immediately create and run the swap-chain processing thread, passing 'this' as the thread parameter.
+    HANDLE ProcessingThread = CreateThread(nullptr, 0, RunThread, this, 0, nullptr);
+    if (!ProcessingThread)
+    {
+        TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+            "CreateThread failed for IddCx swap-chain processing with Win32 error 0x%08X",
+            static_cast<ULONG>(GetLastError()));
+        return;
+    }
+    m_hThread.Attach(ProcessingThread);
+}
+
+bool SwapChainProcessor::IsRunning()
+{
+    return m_hThread.Get() != nullptr;
 }
 
 SwapChainProcessor::~SwapChainProcessor()
 {
-    // Alert the swap-chain processing thread to terminate
-    SetEvent(m_hTerminateEvent.Get());
+    // Alert the swap-chain processing thread to terminate when the event exists.
+    if (m_hTerminateEvent.Get())
+    {
+        SetEvent(m_hTerminateEvent.Get());
+    }
 
     if (m_hThread.Get())
     {
@@ -662,8 +715,16 @@ void IndirectMonitorContext::AssignSwapChain(IDDCX_SWAPCHAIN SwapChain, LUID Ren
     }
     else
     {
-        // Create a new swap-chain processing thread
+        // Create a new swap-chain processing thread. A failed Win32 event/thread
+        // creation must not leave an owned swap chain with no consumer.
         m_ProcessingThread.reset(new SwapChainProcessor(SwapChain, Device, NewFrameEvent));
+        if (!m_ProcessingThread->IsRunning())
+        {
+            TraceEvents(TRACE_LEVEL_ERROR, TRACE_DRIVER,
+                "MirroWeb could not start the IddCx swap-chain processor; releasing the swap chain");
+            m_ProcessingThread.reset();
+            WdfObjectDelete(SwapChain);
+        }
     }
 }
 
