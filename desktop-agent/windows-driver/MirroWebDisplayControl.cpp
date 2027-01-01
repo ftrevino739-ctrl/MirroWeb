@@ -100,13 +100,14 @@ static VOID WINAPI OnDeviceCreated(
 
 int wmain(int argc, wchar_t* argv[])
 {
-    const bool serviceMode = argc == 3 && std::wcscmp(argv[1], L"--service") == 0;
-    if (!serviceMode && argc != 1) {
-        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid>]\n");
+    const bool serviceMode = argc >= 3 && std::wcscmp(argv[1], L"--service") == 0;
+    if ((!serviceMode && argc != 1) || (serviceMode && argc != 3 && argc != 4)) {
+        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid> [launcher-pid]]\n");
         return 2;
     }
 
     DWORD hostProcessId = GetCurrentProcessId();
+    DWORD launcherProcessId = 0;
     if (serviceMode) {
         wchar_t* end = nullptr;
         const unsigned long long parentPid = std::wcstoull(argv[2], &end, 10);
@@ -115,6 +116,17 @@ int wmain(int argc, wchar_t* argv[])
             return 2;
         }
         hostProcessId = static_cast<DWORD>(parentPid);
+
+        if (argc == 4) {
+            end = nullptr;
+            const unsigned long long launcherPid = std::wcstoull(argv[3], &end, 10);
+            if (end == argv[3] || *end != L'\0' || launcherPid == 0 ||
+                launcherPid > MAXDWORD || launcherPid == GetCurrentProcessId()) {
+                fwprintf(stderr, L"Invalid display controller launcher process identifier.\n");
+                return 2;
+            }
+            launcherProcessId = static_cast<DWORD>(launcherPid);
+        }
     }
 
     // The Host intentionally remains a normal user process. Only the controller
@@ -126,18 +138,35 @@ int wmain(int argc, wchar_t* argv[])
     }
     if (elevationState == 0) {
         const std::wstring parameters = serviceMode
-            ? std::wstring(L"--service ") + argv[2]
+            ? std::wstring(L"--service ") + argv[2] + L" " +
+                std::to_wstring(GetCurrentProcessId())
             : std::wstring();
         return RelaunchElevatedAndWait(parameters);
     }
 
-    // The elevated process owns the software-device handle and waits for Host shutdown.
+    // The elevated process owns the software-device handle and waits for either
+    // Host shutdown or the unelevated launcher being cancelled by a startup timeout.
     HANDLE parentProcess = nullptr;
+    HANDLE launcherProcess = nullptr;
     if (serviceMode) {
         parentProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
         if (!parentProcess) {
             fwprintf(stderr, L"Could not monitor the MirroWeb Host process: %lu\n", GetLastError());
             return 1;
+        }
+        if (launcherProcessId != 0) {
+            launcherProcess = OpenProcess(SYNCHRONIZE, FALSE, launcherProcessId);
+            if (!launcherProcess) {
+                fwprintf(stderr, L"Could not monitor the MirroWeb display controller launcher: %lu\n", GetLastError());
+                CloseHandle(parentProcess);
+                return 1;
+            }
+            if (WaitForSingleObject(launcherProcess, 0) == WAIT_OBJECT_0) {
+                fwprintf(stderr, L"MirroWeb display startup was cancelled before the elevated controller became ready.\n");
+                CloseHandle(launcherProcess);
+                CloseHandle(parentProcess);
+                return 1;
+            }
         }
     }
 
@@ -145,6 +174,7 @@ int wmain(int argc, wchar_t* argv[])
     state.eventHandle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!state.eventHandle) {
         fwprintf(stderr, L"CreateEventW failed: %lu\n", GetLastError());
+        if (launcherProcess) CloseHandle(launcherProcess);
         if (parentProcess) CloseHandle(parentProcess);
         return 1;
     }
@@ -178,6 +208,7 @@ int wmain(int argc, wchar_t* argv[])
     if (FAILED(createResult)) {
         fwprintf(stderr, L"SwDeviceCreate failed: 0x%08X\n", createResult);
         CloseHandle(state.eventHandle);
+        if (launcherProcess) CloseHandle(launcherProcess);
         if (parentProcess) CloseHandle(parentProcess);
         return 1;
     }
@@ -197,9 +228,14 @@ int wmain(int argc, wchar_t* argv[])
     if (serviceMode) {
         // The helper holds the software-device handle until Host exits. This also
         // prevents an orphaned virtual monitor if the user closes the Host app.
-        const DWORD parentWait = WaitForSingleObject(parentProcess, INFINITE);
-        if (parentWait != WAIT_OBJECT_0) {
-            fwprintf(stderr, L"Could not observe MirroWeb Host shutdown: %lu\n", GetLastError());
+        HANDLE lifetimeHandles[2] = { parentProcess, launcherProcess };
+        const DWORD handleCount = launcherProcess ? 2 : 1;
+        const DWORD lifetimeWait = WaitForMultipleObjects(
+            handleCount, lifetimeHandles, FALSE, INFINITE);
+        if (lifetimeWait == WAIT_OBJECT_0 + 1) {
+            fwprintf(stderr, L"MirroWeb display controller launcher exited; removing the virtual display.\n");
+        } else if (lifetimeWait != WAIT_OBJECT_0) {
+            fwprintf(stderr, L"Could not observe MirroWeb Host or launcher shutdown: %lu\n", GetLastError());
         }
     } else {
         wprintf(L"Press Q to disconnect the virtual display.\n");
@@ -211,6 +247,7 @@ int wmain(int argc, wchar_t* argv[])
 
     SwDeviceClose(device);
     CloseHandle(state.eventHandle);
+    if (launcherProcess) CloseHandle(launcherProcess);
     if (parentProcess) CloseHandle(parentProcess);
     wprintf(L"MirroWeb virtual display disconnected.\n");
     return 0;
