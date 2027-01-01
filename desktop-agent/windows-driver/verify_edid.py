@@ -109,6 +109,12 @@ main_source = (driver_dir.parent / "src" / "main.rs").read_text(encoding="utf-8-
 # Keep actionable WPP diagnostics in the IddCx path. Without these events,
 # monitor creation and swap-chain failures collapse into the Host's generic timeout.
 driver_trace_markers = [
+    "WdfDriverCreate failed with status",
+    "IddCxDeviceInitConfig failed with status",
+    "WdfDeviceCreate failed with status",
+    "IddCxDeviceInitialize failed with status",
+    "CreateEvent failed for IddCx swap-chain termination",
+    "CreateThread failed for IddCx swap-chain processing",
     "IddCxAdapterInitAsync failed",
     "CreateDXGIFactory2 failed for the IddCx render device",
     "DXGI could not find render adapter LUID",
@@ -125,6 +131,18 @@ driver_trace_markers = [
 for marker in driver_trace_markers:
     if marker not in source:
         raise SystemExit(f"FAIL: IddCx driver is missing its diagnostic trace for: {marker}")
+
+if "bool IsRunning();" not in (driver_dir / "Driver.h").read_text(encoding="utf-8-sig"):
+    raise SystemExit("FAIL: IddCx swap-chain processor startup status is not exposed to its owner")
+if "if (!NewFrameEvent)" not in source or "if (!TerminateEvent)" not in source or "if (!ProcessingThread)" not in source:
+    raise SystemExit("FAIL: IddCx swap-chain processor does not validate its event and thread handles")
+if "if (m_hTerminateEvent.Get())" not in source:
+    raise SystemExit("FAIL: IddCx swap-chain processor destructor must tolerate failed event creation")
+assign_start = source.index("void IndirectMonitorContext::AssignSwapChain")
+assign_end = source.index("void IndirectMonitorContext::UnassignSwapChain", assign_start)
+assign_body = source[assign_start:assign_end]
+if "if (!m_ProcessingThread->IsRunning())" not in assign_body or "WdfObjectDelete(SwapChain)" not in assign_body:
+    raise SystemExit("FAIL: a failed IddCx swap-chain processor startup must release its unconsumed swap chain")
 
 if "pub fn enable_extended_topology()" not in display_source:
     raise SystemExit("FAIL: Windows Host is missing its extended-topology activation function")
