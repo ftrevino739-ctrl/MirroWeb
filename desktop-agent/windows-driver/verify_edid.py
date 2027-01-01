@@ -208,6 +208,10 @@ elevation_markers = [
     'SEE_MASK_NOCLOSEPROCESS',
     'ShellExecuteExW(&executeInfo)',
     'GetExitCodeProcess(executeInfo.hProcess',
+    'std::to_wstring(GetCurrentProcessId())',
+    'OpenProcess(SYNCHRONIZE, FALSE, launcherProcessId)',
+    'WaitForMultipleObjects(',
+    'launcherProcess',
 ]
 for marker in elevation_markers:
     if marker not in controller_source:
