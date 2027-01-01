@@ -74,6 +74,7 @@ namespace Microsoft
         public:
             SwapChainProcessor(IDDCX_SWAPCHAIN hSwapChain, std::shared_ptr<Direct3DDevice> Device, HANDLE NewFrameEvent);
             ~SwapChainProcessor();
+            bool IsRunning();
 
         private:
             static DWORD CALLBACK RunThread(LPVOID Argument);
