@@ -1,9 +1,83 @@
 #include <windows.h>
+#include <shellapi.h>
 #include <swdevice.h>
 #include <conio.h>
 #include <cstdio>
 #include <cwchar>
 #include <string>
+
+
+#pragma comment(lib, "Shell32.lib")
+
+// SwDeviceCreate requires an administrator token. Keep the Host unelevated and
+// elevate only this short-lived display controller when Windows needs it.
+static int GetElevationState()
+{
+    HANDLE tokenHandle = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tokenHandle))
+    {
+        return -1;
+    }
+
+    TOKEN_ELEVATION elevation{};
+    DWORD returnedLength = 0;
+    const BOOL queried = GetTokenInformation(
+        tokenHandle,
+        TokenElevation,
+        &elevation,
+        sizeof(elevation),
+        &returnedLength);
+    CloseHandle(tokenHandle);
+
+    if (!queried || returnedLength < sizeof(elevation))
+    {
+        return -1;
+    }
+
+    return elevation.TokenIsElevated != 0 ? 1 : 0;
+}
+
+static int RelaunchElevatedAndWait(const std::wstring& parameters)
+{
+    std::wstring executablePath(32768, L'\0');
+    const DWORD pathLength = GetModuleFileNameW(
+        nullptr,
+        executablePath.data(),
+        static_cast<DWORD>(executablePath.size()));
+    if (pathLength == 0 || pathLength >= executablePath.size())
+    {
+        fwprintf(stderr, L"Could not resolve the MirroWeb display controller path: %lu\n", GetLastError());
+        return 1;
+    }
+    executablePath.resize(pathLength);
+
+    SHELLEXECUTEINFOW executeInfo{};
+    executeInfo.cbSize = sizeof(executeInfo);
+    executeInfo.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    executeInfo.lpVerb = L"runas";
+    executeInfo.lpFile = executablePath.c_str();
+    executeInfo.lpParameters = parameters.empty() ? nullptr : parameters.c_str();
+    executeInfo.nShow = SW_HIDE;
+
+    if (!ShellExecuteExW(&executeInfo))
+    {
+        const DWORD error = GetLastError();
+        fwprintf(stderr, L"Administrator approval for the MirroWeb virtual display was not completed (Windows error %lu).\n", error);
+        return error == ERROR_CANCELLED ? static_cast<int>(ERROR_CANCELLED) : 1;
+    }
+
+    const DWORD waitResult = WaitForSingleObject(executeInfo.hProcess, INFINITE);
+    DWORD exitCode = 1;
+    const BOOL gotExitCode = waitResult == WAIT_OBJECT_0 &&
+        GetExitCodeProcess(executeInfo.hProcess, &exitCode);
+    if (!gotExitCode)
+    {
+        fwprintf(stderr, L"Could not read the elevated display controller exit status (Windows error %lu).\n", GetLastError());
+    }
+    CloseHandle(executeInfo.hProcess);
+
+    return gotExitCode ? static_cast<int>(exitCode) : 1;
+}
 
 struct CreationState {
     HANDLE eventHandle;
@@ -26,11 +100,13 @@ static VOID WINAPI OnDeviceCreated(
 
 int wmain(int argc, wchar_t* argv[])
 {
-    // In service mode the controller stays alive for exactly as long as its Host
-    // process. Windows tears down the software device when this process exits.
-    HANDLE parentProcess = nullptr;
-    DWORD hostProcessId = GetCurrentProcessId();
     const bool serviceMode = argc == 3 && std::wcscmp(argv[1], L"--service") == 0;
+    if (!serviceMode && argc != 1) {
+        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid>]\n");
+        return 2;
+    }
+
+    DWORD hostProcessId = GetCurrentProcessId();
     if (serviceMode) {
         wchar_t* end = nullptr;
         const unsigned long long parentPid = std::wcstoull(argv[2], &end, 10);
@@ -38,16 +114,31 @@ int wmain(int argc, wchar_t* argv[])
             fwprintf(stderr, L"Invalid Host process identifier.\n");
             return 2;
         }
-
         hostProcessId = static_cast<DWORD>(parentPid);
+    }
+
+    // The Host intentionally remains a normal user process. Only the controller
+    // that creates/removes the PnP software device crosses the UAC boundary.
+    const int elevationState = GetElevationState();
+    if (elevationState < 0) {
+        fwprintf(stderr, L"Could not determine whether the display controller has administrator access.\n");
+        return 1;
+    }
+    if (elevationState == 0) {
+        const std::wstring parameters = serviceMode
+            ? std::wstring(L"--service ") + argv[2]
+            : std::wstring();
+        return RelaunchElevatedAndWait(parameters);
+    }
+
+    // The elevated process owns the software-device handle and waits for Host shutdown.
+    HANDLE parentProcess = nullptr;
+    if (serviceMode) {
         parentProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
         if (!parentProcess) {
             fwprintf(stderr, L"Could not monitor the MirroWeb Host process: %lu\n", GetLastError());
             return 1;
         }
-    } else if (argc != 1) {
-        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid>]\n");
-        return 2;
     }
 
     CreationState state{};
