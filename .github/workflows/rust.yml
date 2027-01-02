@@ -140,6 +140,21 @@ jobs:
           path: desktop-agent/windows-driver/out/MirroWebDisplayDriver/*
           if-no-files-found: error
 
+      - name: Prepare Microsoft driver attestation submission CAB
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & 'desktop-agent/windows-driver/Package-MirroWebDriverAttestation.ps1' -OutputDirectory 'dist/windows/driver-submission'
+
+      - name: Upload Microsoft driver attestation submission CAB
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: driver-attestation-submission-cab
+          path: dist/windows/driver-submission/MirroWeb-Driver-Attestation.cab
+          if-no-files-found: error
+
       - name: Build MirroWeb virtual display controller
         if: runner.os == 'Windows'
         shell: pwsh
