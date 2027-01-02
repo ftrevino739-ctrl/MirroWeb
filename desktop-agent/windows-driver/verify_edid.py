@@ -105,6 +105,7 @@ inf_source = (driver_dir / "MirroWebDisplayDriver.inf").read_text(encoding="utf-
 controller_source = (driver_dir / "MirroWebDisplayControl.cpp").read_text(encoding="utf-8-sig")
 display_source = (driver_dir.parent / "src" / "display.rs").read_text(encoding="utf-8-sig")
 main_source = (driver_dir.parent / "src" / "main.rs").read_text(encoding="utf-8-sig")
+attestation_script = (driver_dir / "Package-MirroWebDriverAttestation.ps1").read_text(encoding="utf-8-sig")
 
 # Keep actionable WPP diagnostics in the IddCx path. Without these events,
 # monitor creation and swap-chain failures collapse into the Host's generic timeout.
@@ -128,6 +129,28 @@ driver_trace_markers = [
     "IddCxSwapChainFinishedProcessingFrame failed",
     "IddCxSwapChainReleaseAndAcquireBuffer ended the processor",
 ]
+# The Microsoft submission CAB is a separate handoff artifact. It must
+# contain the INF, driver DLL, PDB and catalog, then re-expand and compare
+# hashes without signing or installing the development package.
+attestation_markers = [
+    'MirroWeb-Driver-Attestation.cab',
+    'MirroWebDisplayDriver.inf',
+    'MirroWebDisplayDriver.dll',
+    'MirroWebDisplayDriver.pdb',
+    '$catalogs[0].Name',
+    '".Set DestinationDir=MirroWebDisplayDriver"',
+    '& $makeCab.Source /F $ddfPath /L $OutputDirectory',
+    '& $expand /F:* $cabPath $verificationRoot',
+    'Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256',
+    'Get-FileHash -LiteralPath $expandedFile -Algorithm SHA256',
+    'MirroWeb attestation CAB changed file contents during packaging',
+]
+for marker in attestation_markers:
+    if marker not in attestation_script:
+        raise SystemExit(f"FAIL: Microsoft attestation CAB packaging is missing its integrity check: {marker}")
+if "pnputil" in attestation_script.lower() or "Set-AuthenticodeSignature" in attestation_script:
+    raise SystemExit("FAIL: attestation CAB creation must not install or sign the unsigned development driver")
+
 for marker in driver_trace_markers:
     if marker not in source:
         raise SystemExit(f"FAIL: IddCx driver is missing its diagnostic trace for: {marker}")
