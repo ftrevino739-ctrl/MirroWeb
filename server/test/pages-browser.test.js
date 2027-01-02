@@ -219,15 +219,30 @@ test("viewer translates browser pointer, keyboard and wheel events into host inp
     await page.waitForFunction(() => document.querySelector("#connectionPill")?.dataset.state === "connected");
     await page.waitForFunction(() => document.querySelector("#remoteControlButton")?.disabled === false);
 
-    await page.evaluate(() => {
-      const image = document.querySelector("#remoteImage");
-      image.src = "data:image/svg+xml," + encodeURIComponent(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="black"/></svg>'
-      );
-      image.hidden = false;
-      document.querySelector(".empty-state").hidden = true;
+    // Exercise the actual binary-frame path used by the Host's JPEG relay.
+    // Generate a real JPEG in Chromium and deliver it as a WebSocket Blob.
+    await page.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 640;
+      canvas.height = 480;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Could not create a JPEG test frame.");
+      context.fillStyle = "#182432";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = "#f0c674";
+      context.fillRect(80, 70, 480, 340);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
+      if (!(blob instanceof Blob) || blob.size === 0) throw new Error("Chromium did not encode the JPEG test frame.");
+      window.__mirrowebSocket.dispatchEvent(new MessageEvent("message", { data: blob }));
     });
-    await page.waitForFunction(() => document.querySelector("#remoteImage")?.naturalWidth === 640);
+    await page.waitForFunction(() => {
+      const image = document.querySelector("#remoteImage");
+      return !image?.hidden && image.complete && image.naturalWidth === 640 && image.naturalHeight === 480;
+    });
+    assert.equal(await page.locator("#resolutionLabel").textContent(), "640 × 480",
+      "a relayed binary JPEG should update the displayed resolution");
+    assert.equal((await page.locator("#frameState").textContent())?.trim(), "Receiving screen",
+      "a relayed binary JPEG should move the viewer into its receiving-frame state");
 
     await page.locator("#remoteControlButton").click();
     const imageBounds = await page.locator("#remoteImage").boundingBox();
