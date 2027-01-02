@@ -249,7 +249,7 @@ elevation_markers = [
     'ShellExecuteExW(&executeInfo)',
     'GetExitCodeProcess(executeInfo.hProcess',
     'WaitForMultipleObjects(',
-    'OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, lifetimeMutexName.c_str())',
+    'OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str())',
     'ReleaseMutex(lifetimeMutex)',
     'ReleaseMutex(lifetimeHandle)',
     'WAIT_ABANDONED',
@@ -258,6 +258,9 @@ elevation_markers = [
 for marker in elevation_markers:
     if marker not in controller_source:
         raise SystemExit(f"FAIL: display controller is missing scoped UAC/lifetime handling: {marker}")
+if "OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE" in controller_source:
+    raise SystemExit("FAIL: elevated helper must not request the reserved MUTEX_MODIFY_STATE access bit")
+
 
 controller_main_start = controller_source.index("int wmain(")
 controller_main = controller_source[controller_main_start:]
