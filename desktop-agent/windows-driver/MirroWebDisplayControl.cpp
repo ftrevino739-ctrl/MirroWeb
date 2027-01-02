@@ -39,13 +39,18 @@ static int GetElevationState()
     return elevation.TokenIsElevated != 0 ? 1 : 0;
 }
 
-static HANDLE CreateDisplayLifetimeMutex(DWORD hostProcessId, std::wstring& mutexName)
+static std::wstring GetDisplayLifetimeMutexName(DWORD hostProcessId)
+{
+    return std::wstring(L"Local\\MirroWebDisplayLifetime-") + std::to_wstring(hostProcessId);
+}
+
+static HANDLE CreateDisplayLifetimeMutex(DWORD hostProcessId)
 {
     // The Host and elevated helper may run under different user tokens when
     // UAC uses administrator credentials for a standard-user session. Use an
     // authenticated-users ACL so the elevated helper can observe this mutex
     // without opening the Host's process object across account boundaries.
-    mutexName = std::wstring(L"Local\\MirroWebDisplayLifetime-") + std::to_wstring(hostProcessId);
+    const std::wstring mutexName = GetDisplayLifetimeMutexName(hostProcessId);
 
     PSECURITY_DESCRIPTOR securityDescriptor = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -63,6 +68,7 @@ static HANDLE CreateDisplayLifetimeMutex(DWORD hostProcessId, std::wstring& mute
     attributes.lpSecurityDescriptor = securityDescriptor;
     attributes.bInheritHandle = FALSE;
 
+    SetLastError(ERROR_SUCCESS);
     HANDLE lifetimeMutex = CreateMutexW(&attributes, TRUE, mutexName.c_str());
     const DWORD createError = GetLastError();
     LocalFree(securityDescriptor);
@@ -165,13 +171,12 @@ int wmain(int argc, wchar_t* argv[])
     const bool elevatedServiceMode = argc == 3 && std::wcscmp(argv[1], L"--elevated-service") == 0;
     if ((!serviceMode && !elevatedServiceMode && argc != 1) ||
         ((serviceMode || elevatedServiceMode) && argc != 3)) {
-        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid> | --elevated-service <lifetime-mutex>] \n");
+        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid> | --elevated-service <host-pid>]\n");
         return 2;
     }
 
     DWORD hostProcessId = 0;
-    std::wstring elevatedLifetimeMutexName;
-    if (serviceMode) {
+    if (serviceMode || elevatedServiceMode) {
         wchar_t* end = nullptr;
         const unsigned long long parentPid = std::wcstoull(argv[2], &end, 10);
         if (end == argv[2] || *end != L'\0' || parentPid == 0 || parentPid > MAXDWORD) {
@@ -179,14 +184,6 @@ int wmain(int argc, wchar_t* argv[])
             return 2;
         }
         hostProcessId = static_cast<DWORD>(parentPid);
-    } else if (elevatedServiceMode) {
-        elevatedLifetimeMutexName = argv[2];
-        const std::wstring expectedPrefix = L"Local\\MirroWebDisplayLifetime-";
-        if (elevatedLifetimeMutexName.rfind(expectedPrefix, 0) != 0 ||
-            elevatedLifetimeMutexName.size() <= expectedPrefix.size()) {
-            fwprintf(stderr, L"Invalid MirroWeb display lifetime mutex name.\n");
-            return 2;
-        }
     }
 
     // The Host and its unelevated launcher belong to the same user. The
@@ -205,7 +202,6 @@ int wmain(int argc, wchar_t* argv[])
 
         HANDLE hostProcess = nullptr;
         HANDLE lifetimeMutex = nullptr;
-        std::wstring lifetimeMutexName;
         std::wstring parameters;
         if (serviceMode) {
             hostProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
@@ -214,12 +210,12 @@ int wmain(int argc, wchar_t* argv[])
                 return 1;
             }
 
-            lifetimeMutex = CreateDisplayLifetimeMutex(hostProcessId, lifetimeMutexName);
+            lifetimeMutex = CreateDisplayLifetimeMutex(hostProcessId);
             if (!lifetimeMutex) {
                 CloseHandle(hostProcess);
                 return 1;
             }
-            parameters = std::wstring(L"--elevated-service ") + lifetimeMutexName;
+            parameters = std::wstring(L"--elevated-service ") + std::to_wstring(hostProcessId);
         }
 
         const int result = RelaunchElevatedAndWait(parameters, hostProcess);
@@ -238,7 +234,8 @@ int wmain(int argc, wchar_t* argv[])
             return 1;
         }
     } else if (elevatedServiceMode) {
-        lifetimeHandle = OpenMutexW(SYNCHRONIZE, FALSE, elevatedLifetimeMutexName.c_str());
+        const std::wstring lifetimeMutexName = GetDisplayLifetimeMutexName(hostProcessId);
+        lifetimeHandle = OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str());
         if (!lifetimeHandle) {
             fwprintf(stderr, L"Could not open the MirroWeb display lifetime mutex: %lu\n", GetLastError());
             return 1;
@@ -268,7 +265,7 @@ int wmain(int argc, wchar_t* argv[])
     // The INF hardware IDs remain stable so Windows can match the same driver package.
     const std::wstring instanceId =
         std::wstring(L"MirroWebDisplayDriver-") +
-        std::to_wstring(serviceMode ? hostProcessId : GetCurrentProcessId());
+        std::to_wstring((serviceMode || elevatedServiceMode) ? hostProcessId : GetCurrentProcessId());
     createInfo.pszInstanceId = instanceId.c_str();
     createInfo.pszzHardwareIds = L"MirroWebDisplayDriver\0\0";
     createInfo.pszzCompatibleIds = L"MirroWebDisplayDriver\0\0";
