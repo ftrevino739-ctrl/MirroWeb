@@ -139,7 +139,7 @@ attestation_markers = [
     'MirroWebDisplayDriver.pdb',
     '$catalogs[0].Name',
     '".Set DestinationDir=MirroWebDisplayDriver"',
-    '.Set DiskDirectoryTemplate=.',
+    '.Set DiskDirectory1=.',
     'Join-Path $stagingPackage "MirroWebDisplayDriver.inf"',
     'Join-Path $stagingPackage "MirroWebDisplayDriver.dll"',
     'Join-Path $stagingPackage "MirroWebDisplayDriver.pdb"',
