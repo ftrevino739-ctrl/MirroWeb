@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <shellapi.h>
+#include <sddl.h>
 #include <swdevice.h>
 #include <conio.h>
 #include <cstdio>
@@ -38,7 +39,51 @@ static int GetElevationState()
     return elevation.TokenIsElevated != 0 ? 1 : 0;
 }
 
-static int RelaunchElevatedAndWait(const std::wstring& parameters)
+static HANDLE CreateDisplayLifetimeMutex(DWORD hostProcessId, std::wstring& mutexName)
+{
+    // The Host and elevated helper may run under different user tokens when
+    // UAC uses administrator credentials for a standard-user session. Use an
+    // authenticated-users ACL so the elevated helper can observe this mutex
+    // without opening the Host's process object across account boundaries.
+    mutexName = std::wstring(L"Local\\MirroWebDisplayLifetime-") + std::to_wstring(hostProcessId);
+
+    PSECURITY_DESCRIPTOR securityDescriptor = nullptr;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AU)",
+        SDDL_REVISION_1,
+        &securityDescriptor,
+        nullptr))
+    {
+        fwprintf(stderr, L"Could not create the MirroWeb display lifetime security descriptor: %lu\n", GetLastError());
+        return nullptr;
+    }
+
+    SECURITY_ATTRIBUTES attributes{};
+    attributes.nLength = sizeof(attributes);
+    attributes.lpSecurityDescriptor = securityDescriptor;
+    attributes.bInheritHandle = FALSE;
+
+    HANDLE lifetimeMutex = CreateMutexW(&attributes, TRUE, mutexName.c_str());
+    const DWORD createError = GetLastError();
+    LocalFree(securityDescriptor);
+
+    if (!lifetimeMutex)
+    {
+        fwprintf(stderr, L"Could not create the MirroWeb display lifetime mutex: %lu\n", createError);
+        return nullptr;
+    }
+    if (createError == ERROR_ALREADY_EXISTS)
+    {
+        fwprintf(stderr, L"A MirroWeb display lifetime mutex already exists for Host process %lu.\n", hostProcessId);
+        CloseHandle(lifetimeMutex);
+        SetLastError(createError);
+        return nullptr;
+    }
+
+    return lifetimeMutex;
+}
+
+static int RelaunchElevatedAndWait(const std::wstring& parameters, HANDLE hostProcess)
 {
     std::wstring executablePath(32768, L'\0');
     const DWORD pathLength = GetModuleFileNameW(
@@ -67,9 +112,24 @@ static int RelaunchElevatedAndWait(const std::wstring& parameters)
         return error == ERROR_CANCELLED ? static_cast<int>(ERROR_CANCELLED) : 1;
     }
 
-    const DWORD waitResult = WaitForSingleObject(executeInfo.hProcess, INFINITE);
+    HANDLE waitHandles[2] = { hostProcess, executeInfo.hProcess };
+    const DWORD waitCount = hostProcess ? 2 : 1;
+    const DWORD waitResult = hostProcess
+        ? WaitForMultipleObjects(waitCount, waitHandles, FALSE, INFINITE)
+        : WaitForSingleObject(executeInfo.hProcess, INFINITE);
+
+    if (hostProcess && waitResult == WAIT_OBJECT_0)
+    {
+        // The elevated helper watches the lifetime mutex. Returning now ends
+        // this launcher thread and abandons that mutex, telling the helper to
+        // remove the virtual device even when UAC used a different account.
+        CloseHandle(executeInfo.hProcess);
+        return static_cast<int>(ERROR_PROCESS_ABORTED);
+    }
+
+    const DWORD elevatedProcessIndex = hostProcess ? WAIT_OBJECT_0 + 1 : WAIT_OBJECT_0;
     DWORD exitCode = 1;
-    const BOOL gotExitCode = waitResult == WAIT_OBJECT_0 &&
+    const BOOL gotExitCode = waitResult == elevatedProcessIndex &&
         GetExitCodeProcess(executeInfo.hProcess, &exitCode);
     if (!gotExitCode)
     {
@@ -101,14 +161,16 @@ static VOID WINAPI OnDeviceCreated(
 
 int wmain(int argc, wchar_t* argv[])
 {
-    const bool serviceMode = argc >= 3 && std::wcscmp(argv[1], L"--service") == 0;
-    if ((!serviceMode && argc != 1) || (serviceMode && argc != 3 && argc != 4)) {
-        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid> [launcher-pid]]\n");
+    const bool serviceMode = argc == 3 && std::wcscmp(argv[1], L"--service") == 0;
+    const bool elevatedServiceMode = argc == 3 && std::wcscmp(argv[1], L"--elevated-service") == 0;
+    if ((!serviceMode && !elevatedServiceMode && argc != 1) ||
+        ((serviceMode || elevatedServiceMode) && argc != 3)) {
+        fwprintf(stderr, L"Usage: MirroWebDisplayControl.exe [--service <host-pid> | --elevated-service <lifetime-mutex>] \n");
         return 2;
     }
 
-    DWORD hostProcessId = GetCurrentProcessId();
-    DWORD launcherProcessId = 0;
+    DWORD hostProcessId = 0;
+    std::wstring elevatedLifetimeMutexName;
     if (serviceMode) {
         wchar_t* end = nullptr;
         const unsigned long long parentPid = std::wcstoull(argv[2], &end, 10);
@@ -117,57 +179,78 @@ int wmain(int argc, wchar_t* argv[])
             return 2;
         }
         hostProcessId = static_cast<DWORD>(parentPid);
-
-        if (argc == 4) {
-            end = nullptr;
-            const unsigned long long launcherPid = std::wcstoull(argv[3], &end, 10);
-            if (end == argv[3] || *end != L'\0' || launcherPid == 0 ||
-                launcherPid > MAXDWORD || launcherPid == GetCurrentProcessId()) {
-                fwprintf(stderr, L"Invalid display controller launcher process identifier.\n");
-                return 2;
-            }
-            launcherProcessId = static_cast<DWORD>(launcherPid);
+    } else if (elevatedServiceMode) {
+        elevatedLifetimeMutexName = argv[2];
+        const std::wstring expectedPrefix = L"Local\\MirroWebDisplayLifetime-";
+        if (elevatedLifetimeMutexName.rfind(expectedPrefix, 0) != 0 ||
+            elevatedLifetimeMutexName.size() <= expectedPrefix.size()) {
+            fwprintf(stderr, L"Invalid MirroWeb display lifetime mutex name.\n");
+            return 2;
         }
     }
 
-    // The Host intentionally remains a normal user process. Only the controller
-    // that creates/removes the PnP software device crosses the UAC boundary.
+    // The Host and its unelevated launcher belong to the same user. The
+    // elevated helper may belong to a different administrator account, so it
+    // must observe the lifetime mutex rather than opening the Host process.
     const int elevationState = GetElevationState();
     if (elevationState < 0) {
         fwprintf(stderr, L"Could not determine whether the display controller has administrator access.\n");
         return 1;
     }
     if (elevationState == 0) {
-        const std::wstring parameters = serviceMode
-            ? std::wstring(L"--service ") + argv[2] + L" " +
-                std::to_wstring(GetCurrentProcessId())
-            : std::wstring();
-        return RelaunchElevatedAndWait(parameters);
+        if (elevatedServiceMode) {
+            fwprintf(stderr, L"The elevated MirroWeb display helper did not receive administrator access.\n");
+            return 1;
+        }
+
+        HANDLE hostProcess = nullptr;
+        HANDLE lifetimeMutex = nullptr;
+        std::wstring lifetimeMutexName;
+        std::wstring parameters;
+        if (serviceMode) {
+            hostProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
+            if (!hostProcess) {
+                fwprintf(stderr, L"Could not monitor the MirroWeb Host process before UAC elevation: %lu\n", GetLastError());
+                return 1;
+            }
+
+            lifetimeMutex = CreateDisplayLifetimeMutex(hostProcessId, lifetimeMutexName);
+            if (!lifetimeMutex) {
+                CloseHandle(hostProcess);
+                return 1;
+            }
+            parameters = std::wstring(L"--elevated-service ") + lifetimeMutexName;
+        }
+
+        const int result = RelaunchElevatedAndWait(parameters, hostProcess);
+        if (lifetimeMutex) CloseHandle(lifetimeMutex);
+        if (hostProcess) CloseHandle(hostProcess);
+        return result;
     }
 
-    // The elevated process owns the software-device handle and waits for either
-    // Host shutdown or the unelevated launcher being cancelled by a startup timeout.
-    HANDLE parentProcess = nullptr;
-    HANDLE launcherProcess = nullptr;
+    HANDLE lifetimeHandle = nullptr;
     if (serviceMode) {
-        parentProcess = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
-        if (!parentProcess) {
+        // Host itself is already elevated, so this process can monitor it
+        // directly without crossing a user-account boundary.
+        lifetimeHandle = OpenProcess(SYNCHRONIZE, FALSE, hostProcessId);
+        if (!lifetimeHandle) {
             fwprintf(stderr, L"Could not monitor the MirroWeb Host process: %lu\n", GetLastError());
             return 1;
         }
-        if (launcherProcessId != 0) {
-            launcherProcess = OpenProcess(SYNCHRONIZE, FALSE, launcherProcessId);
-            if (!launcherProcess) {
-                fwprintf(stderr, L"Could not monitor the MirroWeb display controller launcher: %lu\n", GetLastError());
-                CloseHandle(parentProcess);
-                return 1;
-            }
-            if (WaitForSingleObject(launcherProcess, 0) == WAIT_OBJECT_0) {
-                fwprintf(stderr, L"MirroWeb display startup was cancelled before the elevated controller became ready.\n");
-                CloseHandle(launcherProcess);
-                CloseHandle(parentProcess);
-                return 1;
-            }
+    } else if (elevatedServiceMode) {
+        lifetimeHandle = OpenMutexW(SYNCHRONIZE, FALSE, elevatedLifetimeMutexName.c_str());
+        if (!lifetimeHandle) {
+            fwprintf(stderr, L"Could not open the MirroWeb display lifetime mutex: %lu\n", GetLastError());
+            return 1;
+        }
+    }
+
+    if (lifetimeHandle) {
+        const DWORD initialWait = WaitForSingleObject(lifetimeHandle, 0);
+        if (initialWait != WAIT_TIMEOUT) {
+            fwprintf(stderr, L"MirroWeb display startup was cancelled before the virtual device was created.\n");
+            CloseHandle(lifetimeHandle);
+            return 1;
         }
     }
 
@@ -175,8 +258,7 @@ int wmain(int argc, wchar_t* argv[])
     state.eventHandle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!state.eventHandle) {
         fwprintf(stderr, L"CreateEventW failed: %lu\n", GetLastError());
-        if (launcherProcess) CloseHandle(launcherProcess);
-        if (parentProcess) CloseHandle(parentProcess);
+        if (lifetimeHandle) CloseHandle(lifetimeHandle);
         return 1;
     }
 
@@ -185,7 +267,8 @@ int wmain(int argc, wchar_t* argv[])
     // Software-device instance IDs must be unique within their enumerator.
     // The INF hardware IDs remain stable so Windows can match the same driver package.
     const std::wstring instanceId =
-        std::wstring(L"MirroWebDisplayDriver-") + std::to_wstring(hostProcessId);
+        std::wstring(L"MirroWebDisplayDriver-") +
+        std::to_wstring(serviceMode ? hostProcessId : GetCurrentProcessId());
     createInfo.pszInstanceId = instanceId.c_str();
     createInfo.pszzHardwareIds = L"MirroWebDisplayDriver\0\0";
     createInfo.pszzCompatibleIds = L"MirroWebDisplayDriver\0\0";
@@ -209,8 +292,7 @@ int wmain(int argc, wchar_t* argv[])
     if (FAILED(createResult)) {
         fwprintf(stderr, L"SwDeviceCreate failed: 0x%08X\n", createResult);
         CloseHandle(state.eventHandle);
-        if (launcherProcess) CloseHandle(launcherProcess);
-        if (parentProcess) CloseHandle(parentProcess);
+        if (lifetimeHandle) CloseHandle(lifetimeHandle);
         return 1;
     }
 
@@ -221,22 +303,17 @@ int wmain(int argc, wchar_t* argv[])
             waitResult, state.result);
         SwDeviceClose(device);
         CloseHandle(state.eventHandle);
-        if (launcherProcess) CloseHandle(launcherProcess);
-        if (parentProcess) CloseHandle(parentProcess);
+        if (lifetimeHandle) CloseHandle(lifetimeHandle);
         return 1;
     }
 
     wprintf(L"MirroWeb virtual display device created.\n");
-    if (serviceMode) {
-        // The helper holds the software-device handle until Host exits. This also
-        // prevents an orphaned virtual monitor if the user closes the Host app.
-        HANDLE lifetimeHandles[2] = { parentProcess, launcherProcess };
-        const DWORD handleCount = launcherProcess ? 2 : 1;
-        const DWORD lifetimeWait = WaitForMultipleObjects(
-            handleCount, lifetimeHandles, FALSE, INFINITE);
-        if (lifetimeWait == WAIT_OBJECT_0 + 1) {
-            fwprintf(stderr, L"MirroWeb display controller launcher exited; removing the virtual display.\n");
-        } else if (lifetimeWait != WAIT_OBJECT_0) {
+    if (lifetimeHandle) {
+        // A process handle signals normal Host shutdown when the Host is
+        // already elevated. Otherwise, the named mutex becomes abandoned when
+        // the unelevated launcher exits, including forced startup cancellation.
+        const DWORD lifetimeWait = WaitForSingleObject(lifetimeHandle, INFINITE);
+        if (lifetimeWait != WAIT_OBJECT_0 && lifetimeWait != WAIT_ABANDONED) {
             fwprintf(stderr, L"Could not observe MirroWeb Host or launcher shutdown: %lu\n", GetLastError());
         }
     } else {
@@ -249,8 +326,7 @@ int wmain(int argc, wchar_t* argv[])
 
     SwDeviceClose(device);
     CloseHandle(state.eventHandle);
-    if (launcherProcess) CloseHandle(launcherProcess);
-    if (parentProcess) CloseHandle(parentProcess);
+    if (lifetimeHandle) CloseHandle(lifetimeHandle);
     wprintf(L"MirroWeb virtual display disconnected.\n");
     return 0;
 }
