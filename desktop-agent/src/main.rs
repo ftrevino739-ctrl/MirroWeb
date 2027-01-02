@@ -150,7 +150,8 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
         .spawn()
         .map_err(|error| format!("Could not start the MirroWeb display controller: {error}"))?;
 
-    let deadline = Instant::now() + Duration::from_secs(15);
+    // Allow time for the Windows UAC consent prompt and subsequent PnP/IddCx monitor startup.
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut monitor_enumerated = false;
     let mut next_topology_attempt = Instant::now();
     let mut last_display_error =
@@ -209,7 +210,7 @@ fn start_virtual_display_controller() -> Result<std::process::Child, String> {
             let status = child.wait().ok();
             let diagnostics = read_display_controller_output(&mut child);
             return Err(format!(
-                "Windows could not prepare the MirroWeb extended display within 15 seconds (controller exit: {}).{diagnostics} {last_display_error}",
+                "Windows could not prepare the MirroWeb extended display within 60 seconds (controller exit: {}).{diagnostics} {last_display_error}",
                 status.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned())
             ));
         }
