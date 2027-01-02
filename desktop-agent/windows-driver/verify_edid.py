@@ -143,7 +143,7 @@ attestation_markers = [
     '& $expand /F:* $cabPath $verificationRoot',
     'Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256',
     'Get-FileHash -LiteralPath $expandedFile -Algorithm SHA256',
-    'MirroWeb attestation CAB changed file contents during packaging',
+    'The attestation CAB changed file contents during packaging:',
 ]
 for marker in attestation_markers:
     if marker not in attestation_script:
