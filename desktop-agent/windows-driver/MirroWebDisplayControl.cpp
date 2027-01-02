@@ -54,7 +54,7 @@ static HANDLE CreateDisplayLifetimeMutex(DWORD hostProcessId)
 
     PSECURITY_DESCRIPTOR securityDescriptor = nullptr;
     if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-        L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AU)",
+        L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)",
         SDDL_REVISION_1,
         &securityDescriptor,
         nullptr))
@@ -109,7 +109,7 @@ static int RelaunchElevatedAndWait(const std::wstring& parameters, HANDLE hostPr
     executeInfo.lpVerb = L"runas";
     executeInfo.lpFile = executablePath.c_str();
     executeInfo.lpParameters = parameters.empty() ? nullptr : parameters.c_str();
-    executeInfo.nShow = SW_HIDE;
+    executeInfo.nShow = parameters.empty() ? SW_SHOWNORMAL : SW_HIDE;
 
     if (!ShellExecuteExW(&executeInfo))
     {
