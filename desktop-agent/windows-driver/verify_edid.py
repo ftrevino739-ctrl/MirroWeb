@@ -202,6 +202,7 @@ controller_ids = controller_match.group(1).split(r"\0")[0]
 # SwDeviceCreate requires administrator access. The display controller must
 # request UAC elevation itself while keeping the Rust Host at normal integrity.
 elevation_markers = [
+    '#pragma comment(lib, "Advapi32.lib")',
     '#include <shellapi.h>',
     'static int GetElevationState()',
     'GetTokenInformation(',
