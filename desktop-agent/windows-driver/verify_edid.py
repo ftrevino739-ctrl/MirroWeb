@@ -271,8 +271,12 @@ if not (0 <= mutex_create_index < relaunch_index < device_create_index):
     raise SystemExit("FAIL: unelevated launcher must create its lifetime mutex before elevating the display helper")
 if "OpenProcess(SYNCHRONIZE, FALSE, hostProcessId)" not in controller_main:
     raise SystemExit("FAIL: same-user launcher must monitor the Host process before UAC elevation")
-if "return RelaunchElevatedAndWait(parameters, hostProcess);" not in controller_main:
-    raise SystemExit("FAIL: unelevated display controller must relay the elevated helper exit status")
+launcher_result_index = controller_main.find("const int result = RelaunchElevatedAndWait(parameters, hostProcess);")
+mutex_release_index = controller_main.find("ReleaseMutex(lifetimeMutex);", launcher_result_index)
+host_close_index = controller_main.find("if (hostProcess) CloseHandle(hostProcess);", launcher_result_index)
+result_return_index = controller_main.find("return result;", launcher_result_index)
+if not (0 <= launcher_result_index < mutex_release_index < host_close_index < result_return_index):
+    raise SystemExit("FAIL: unelevated display controller must relay the elevated exit status after releasing its lifetime handles")
 if "ReleaseMutex(lifetimeMutex);" not in controller_main:
     raise SystemExit("FAIL: unelevated launcher must signal normal Host shutdown through the lifetime mutex")
 elevated_branch_start = controller_main.index("else if (elevatedServiceMode)")
