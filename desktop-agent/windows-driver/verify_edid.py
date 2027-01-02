@@ -289,8 +289,10 @@ elevated_branch = controller_main[elevated_branch_start:elevated_branch_end]
 if "lifetimeIsMutex = true;" not in elevated_branch:
     raise SystemExit("FAIL: elevated helper must distinguish mutex ownership from the direct Host process handle")
 
-if "OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, lifetimeMutexName.c_str())" not in elevated_branch:
+if "OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str())" not in elevated_branch:
     raise SystemExit("FAIL: elevated helper must wait on the shared lifetime mutex")
+if "OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE" in elevated_branch:
+    raise SystemExit("FAIL: elevated helper must not request the reserved MUTEX_MODIFY_STATE access bit")
 if "OpenProcess(" in elevated_branch:
     raise SystemExit("FAIL: elevated helper must not open the unelevated Host process across user-account boundaries")
 
