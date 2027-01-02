@@ -219,12 +219,16 @@ int wmain(int argc, wchar_t* argv[])
         }
 
         const int result = RelaunchElevatedAndWait(parameters, hostProcess);
-        if (lifetimeMutex) CloseHandle(lifetimeMutex);
+        if (lifetimeMutex) {
+            ReleaseMutex(lifetimeMutex);
+            CloseHandle(lifetimeMutex);
+        }
         if (hostProcess) CloseHandle(hostProcess);
         return result;
     }
 
     HANDLE lifetimeHandle = nullptr;
+    bool lifetimeIsMutex = false;
     if (serviceMode) {
         // Host itself is already elevated, so this process can monitor it
         // directly without crossing a user-account boundary.
@@ -235,17 +239,22 @@ int wmain(int argc, wchar_t* argv[])
         }
     } else if (elevatedServiceMode) {
         const std::wstring lifetimeMutexName = GetDisplayLifetimeMutexName(hostProcessId);
-        lifetimeHandle = OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str());
+        lifetimeHandle = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, lifetimeMutexName.c_str());
         if (!lifetimeHandle) {
             fwprintf(stderr, L"Could not open the MirroWeb display lifetime mutex: %lu\n", GetLastError());
             return 1;
         }
+        lifetimeIsMutex = true;
     }
 
     if (lifetimeHandle) {
         const DWORD initialWait = WaitForSingleObject(lifetimeHandle, 0);
         if (initialWait != WAIT_TIMEOUT) {
             fwprintf(stderr, L"MirroWeb display startup was cancelled before the virtual device was created.\n");
+            if (lifetimeIsMutex &&
+                (initialWait == WAIT_OBJECT_0 || initialWait == WAIT_ABANDONED)) {
+                ReleaseMutex(lifetimeHandle);
+            }
             CloseHandle(lifetimeHandle);
             return 1;
         }
@@ -310,8 +319,15 @@ int wmain(int argc, wchar_t* argv[])
         // already elevated. Otherwise, the named mutex becomes abandoned when
         // the unelevated launcher exits, including forced startup cancellation.
         const DWORD lifetimeWait = WaitForSingleObject(lifetimeHandle, INFINITE);
-        if (lifetimeWait != WAIT_OBJECT_0 && lifetimeWait != WAIT_ABANDONED) {
-            fwprintf(stderr, L"Could not observe MirroWeb Host or launcher shutdown: %lu\n", GetLastError());
+        if (lifetimeIsMutex) {
+            if ((lifetimeWait == WAIT_OBJECT_0 || lifetimeWait == WAIT_ABANDONED) &&
+                !ReleaseMutex(lifetimeHandle)) {
+                fwprintf(stderr, L"Could not release the MirroWeb display lifetime mutex: %lu\n", GetLastError());
+            } else if (lifetimeWait != WAIT_OBJECT_0 && lifetimeWait != WAIT_ABANDONED) {
+                fwprintf(stderr, L"Could not observe MirroWeb launcher shutdown: %lu\n", GetLastError());
+            }
+        } else if (lifetimeWait != WAIT_OBJECT_0) {
+            fwprintf(stderr, L"Could not observe MirroWeb Host shutdown: %lu\n", GetLastError());
         }
     } else {
         wprintf(L"Press Q to disconnect the virtual display.\n");
