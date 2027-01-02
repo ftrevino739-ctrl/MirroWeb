@@ -220,7 +220,9 @@ elevation_markers = [
     'ShellExecuteExW(&executeInfo)',
     'GetExitCodeProcess(executeInfo.hProcess',
     'WaitForMultipleObjects(',
-    'OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str())',
+    'OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, lifetimeMutexName.c_str())',
+    'ReleaseMutex(lifetimeMutex)',
+    'ReleaseMutex(lifetimeHandle)',
     'WAIT_ABANDONED',
     'L"--elevated-service "',
 ]
@@ -242,11 +244,15 @@ if "OpenProcess(SYNCHRONIZE, FALSE, hostProcessId)" not in controller_main:
     raise SystemExit("FAIL: same-user launcher must monitor the Host process before UAC elevation")
 if "return RelaunchElevatedAndWait(parameters, hostProcess);" not in controller_main:
     raise SystemExit("FAIL: unelevated display controller must relay the elevated helper exit status")
+if "ReleaseMutex(lifetimeMutex);" not in controller_main:
+    raise SystemExit("FAIL: unelevated launcher must signal normal Host shutdown through the lifetime mutex")
+if "lifetimeIsMutex = true;" not in elevated_branch:
+    raise SystemExit("FAIL: elevated helper must distinguish mutex ownership from the direct Host process handle")
 
 elevated_branch_start = controller_main.index("else if (elevatedServiceMode)")
 elevated_branch_end = controller_main.index("\n    }\n\n    if (lifetimeHandle)", elevated_branch_start)
 elevated_branch = controller_main[elevated_branch_start:elevated_branch_end]
-if "OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str())" not in elevated_branch:
+if "OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, lifetimeMutexName.c_str())" not in elevated_branch:
     raise SystemExit("FAIL: elevated helper must wait on the shared lifetime mutex")
 if "OpenProcess(" in elevated_branch:
     raise SystemExit("FAIL: elevated helper must not open the unelevated Host process across user-account boundaries")
@@ -256,6 +262,8 @@ callback_failure_end = controller_source.index("MirroWeb virtual display device 
 callback_failure_body = controller_source[callback_failure_start:callback_failure_end]
 if "if (lifetimeHandle) CloseHandle(lifetimeHandle);" not in callback_failure_body:
     raise SystemExit("FAIL: display controller must release its lifetime mutex/process handle when PnP initialization fails")
+if "ReleaseMutex(lifetimeHandle)" not in controller_source:
+    raise SystemExit("FAIL: elevated helper must release its lifetime mutex after observing launcher termination")
 
 
 if controller_ids not in inf_ids:
