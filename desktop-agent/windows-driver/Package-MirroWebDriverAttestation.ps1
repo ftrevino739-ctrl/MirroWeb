@@ -86,16 +86,18 @@ try {
         ".Set CabinetNameTemplate=MirroWeb-Driver-Attestation.cab",
         ".Set DiskDirectoryTemplate=.",
         ".Set DestinationDir=MirroWebDisplayDriver",
-        "MirroWebDisplayDriver\MirroWebDisplayDriver.inf",
-        "MirroWebDisplayDriver\MirroWebDisplayDriver.dll",
-        "MirroWebDisplayDriver\MirroWebDisplayDriver.pdb",
-        "MirroWebDisplayDriver\$($catalogs[0].Name)"
+        ('"' + (Join-Path $stagingPackage "MirroWebDisplayDriver.inf") + '"'),
+        ('"' + (Join-Path $stagingPackage "MirroWebDisplayDriver.dll") + '"'),
+        ('"' + (Join-Path $stagingPackage "MirroWebDisplayDriver.pdb") + '"'),
+        ('"' + (Join-Path $stagingPackage $catalogs[0].Name) + '"')
     )
     [System.IO.File]::WriteAllLines($ddfPath, $ddfLines, [System.Text.Encoding]::ASCII)
 
-    Push-Location $stagingRoot
+    # /L is not an option in MakeCab's DDF (/F) syntax. The DDF writes to ".",
+    # so run MakeCab from the requested output directory and use absolute sources.
+    Push-Location $OutputDirectory
     try {
-        & $makeCab.Source /F $ddfPath /L $OutputDirectory
+        & $makeCab.Source /F $ddfPath
         if ($LASTEXITCODE -ne 0) {
             throw "MakeCab failed with exit code $LASTEXITCODE."
         }
