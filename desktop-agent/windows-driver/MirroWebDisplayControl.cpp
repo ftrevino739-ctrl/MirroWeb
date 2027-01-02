@@ -8,6 +8,7 @@
 
 
 #pragma comment(lib, "Shell32.lib")
+#pragma comment(lib, "Advapi32.lib")
 
 // SwDeviceCreate requires an administrator token. Keep the Host unelevated and
 // elevate only this short-lived display controller when Windows needs it.
