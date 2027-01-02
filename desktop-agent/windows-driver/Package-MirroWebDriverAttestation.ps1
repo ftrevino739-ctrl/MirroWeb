@@ -84,7 +84,7 @@ try {
         ".Set Cabinet=on",
         ".Set Compress=on",
         ".Set CabinetNameTemplate=MirroWeb-Driver-Attestation.cab",
-        ".Set DiskDirectoryTemplate=.",
+        " .Set DiskDirectory1=.",
         ".Set DestinationDir=MirroWebDisplayDriver",
         ('"' + (Join-Path $stagingPackage "MirroWebDisplayDriver.inf") + '"'),
         ('"' + (Join-Path $stagingPackage "MirroWebDisplayDriver.dll") + '"'),
