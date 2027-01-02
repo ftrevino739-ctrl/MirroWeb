@@ -246,12 +246,13 @@ if "return RelaunchElevatedAndWait(parameters, hostProcess);" not in controller_
     raise SystemExit("FAIL: unelevated display controller must relay the elevated helper exit status")
 if "ReleaseMutex(lifetimeMutex);" not in controller_main:
     raise SystemExit("FAIL: unelevated launcher must signal normal Host shutdown through the lifetime mutex")
-if "lifetimeIsMutex = true;" not in elevated_branch:
-    raise SystemExit("FAIL: elevated helper must distinguish mutex ownership from the direct Host process handle")
-
 elevated_branch_start = controller_main.index("else if (elevatedServiceMode)")
 elevated_branch_end = controller_main.index("\n    }\n\n    if (lifetimeHandle)", elevated_branch_start)
 elevated_branch = controller_main[elevated_branch_start:elevated_branch_end]
+
+if "lifetimeIsMutex = true;" not in elevated_branch:
+    raise SystemExit("FAIL: elevated helper must distinguish mutex ownership from the direct Host process handle")
+
 if "OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, lifetimeMutexName.c_str())" not in elevated_branch:
     raise SystemExit("FAIL: elevated helper must wait on the shared lifetime mutex")
 if "OpenProcess(" in elevated_branch:
