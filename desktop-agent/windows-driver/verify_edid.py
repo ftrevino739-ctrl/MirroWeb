@@ -180,6 +180,9 @@ startup_bounds_index = controller_body.find("display::mirroweb_display_bounds()"
 startup_capture_index = controller_body.find("display::verify_mirroweb_capture_ready()")
 if not (0 <= startup_topology_index < startup_bounds_index < startup_capture_index):
     raise SystemExit("FAIL: Windows startup must apply Extend, wait for the active MirroWeb monitor, then verify a DXGI frame")
+if "Duration::from_secs(60)" not in controller_body or "within 60 seconds" not in controller_body:
+    raise SystemExit("FAIL: Windows display startup timeout must allow a user to complete the UAC prompt")
+
 if "if !monitor_enumerated" not in controller_body or "next_topology_attempt" not in controller_body:
     raise SystemExit("FAIL: Windows startup must retry topology until the IddCx monitor is enumerated, at a bounded interval")
 
