@@ -199,42 +199,64 @@ if not controller_match:
     raise SystemExit("FAIL: software device hardware IDs are missing from the controller")
 controller_ids = controller_match.group(1).split(r"\0")[0]
 
-# SwDeviceCreate requires administrator access. The display controller must
-# request UAC elevation itself while keeping the Rust Host at normal integrity.
+# SwDeviceCreate requires administrator access. Keep elevation limited to the
+# software-device controller. The elevated process can run under a different
+# administrator account, so it must not open the Host's process object.
 elevation_markers = [
     '#pragma comment(lib, "Advapi32.lib")',
     '#include <shellapi.h>',
+    '#include <sddl.h>',
     'static int GetElevationState()',
     'GetTokenInformation(',
     'TokenElevation',
+    'static std::wstring GetDisplayLifetimeMutexName(',
+    'ConvertStringSecurityDescriptorToSecurityDescriptorW(',
+    'L"D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AU)"',
+    'CreateMutexW(&attributes, TRUE, mutexName.c_str())',
+    'SetLastError(ERROR_SUCCESS)',
     'static int RelaunchElevatedAndWait(',
     'executeInfo.lpVerb = L"runas"',
     'SEE_MASK_NOCLOSEPROCESS',
     'ShellExecuteExW(&executeInfo)',
     'GetExitCodeProcess(executeInfo.hProcess',
-    'std::to_wstring(GetCurrentProcessId())',
-    'OpenProcess(SYNCHRONIZE, FALSE, launcherProcessId)',
     'WaitForMultipleObjects(',
-    'launcherProcess',
+    'OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str())',
+    'WAIT_ABANDONED',
+    'L"--elevated-service "',
 ]
 for marker in elevation_markers:
     if marker not in controller_source:
-        raise SystemExit(f"FAIL: display controller is missing its scoped UAC elevation check: {marker}")
+        raise SystemExit(f"FAIL: display controller is missing scoped UAC/lifetime handling: {marker}")
 
 controller_main_start = controller_source.index("int wmain(")
 controller_main = controller_source[controller_main_start:]
+elevation_check_index = controller_main.find("if (elevationState == 0)")
+device_create_index = controller_main.find("SwDeviceCreate(")
+mutex_create_index = controller_main.find("CreateDisplayLifetimeMutex(hostProcessId)")
+relaunch_index = controller_main.find("RelaunchElevatedAndWait(parameters, hostProcess)")
+if not (0 <= elevation_check_index < device_create_index):
+    raise SystemExit("FAIL: display controller must obtain administrator access before calling SwDeviceCreate")
+if not (0 <= mutex_create_index < relaunch_index < device_create_index):
+    raise SystemExit("FAIL: unelevated launcher must create its lifetime mutex before elevating the display helper")
+if "OpenProcess(SYNCHRONIZE, FALSE, hostProcessId)" not in controller_main:
+    raise SystemExit("FAIL: same-user launcher must monitor the Host process before UAC elevation")
+if "return RelaunchElevatedAndWait(parameters, hostProcess);" not in controller_main:
+    raise SystemExit("FAIL: unelevated display controller must relay the elevated helper exit status")
+
+elevated_branch_start = controller_main.index("else if (elevatedServiceMode)")
+elevated_branch_end = controller_main.index("\n    }\n\n    if (lifetimeHandle)", elevated_branch_start)
+elevated_branch = controller_main[elevated_branch_start:elevated_branch_end]
+if "OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str())" not in elevated_branch:
+    raise SystemExit("FAIL: elevated helper must wait on the shared lifetime mutex")
+if "OpenProcess(" in elevated_branch:
+    raise SystemExit("FAIL: elevated helper must not open the unelevated Host process across user-account boundaries")
+
 callback_failure_start = controller_source.index("if (waitResult != WAIT_OBJECT_0 || FAILED(state.result))")
 callback_failure_end = controller_source.index("MirroWeb virtual display device created.", callback_failure_start)
 callback_failure_body = controller_source[callback_failure_start:callback_failure_end]
-if "if (launcherProcess) CloseHandle(launcherProcess);" not in callback_failure_body:
-    raise SystemExit("FAIL: display controller must release its elevated-launcher handle when PnP initialization fails")
+if "if (lifetimeHandle) CloseHandle(lifetimeHandle);" not in callback_failure_body:
+    raise SystemExit("FAIL: display controller must release its lifetime mutex/process handle when PnP initialization fails")
 
-elevation_check_index = controller_main.find("if (elevationState == 0)")
-device_create_index = controller_main.find("SwDeviceCreate(")
-if not (0 <= elevation_check_index < device_create_index):
-    raise SystemExit("FAIL: display controller must obtain administrator access before calling SwDeviceCreate")
-if "return RelaunchElevatedAndWait(parameters);" not in controller_main:
-    raise SystemExit("FAIL: unelevated display controller must relay the elevated helper exit status")
 
 if controller_ids not in inf_ids:
     raise SystemExit(
