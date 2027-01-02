@@ -48,8 +48,8 @@ static HANDLE CreateDisplayLifetimeMutex(DWORD hostProcessId)
 {
     // The Host and elevated helper may run under different user tokens when
     // UAC uses administrator credentials for a standard-user session. Use an
-    // authenticated-users ACL so the elevated helper can observe this mutex
-    // without opening the Host's process object across account boundaries.
+    // owner-rights and Administrators ACL so the elevated helper can observe
+    // this mutex without granting full access to every authenticated user.
     const std::wstring mutexName = GetDisplayLifetimeMutexName(hostProcessId);
 
     PSECURITY_DESCRIPTOR securityDescriptor = nullptr;
