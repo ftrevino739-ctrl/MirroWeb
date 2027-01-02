@@ -239,7 +239,7 @@ int wmain(int argc, wchar_t* argv[])
         }
     } else if (elevatedServiceMode) {
         const std::wstring lifetimeMutexName = GetDisplayLifetimeMutexName(hostProcessId);
-        lifetimeHandle = OpenMutexW(SYNCHRONIZE | MUTEX_MODIFY_STATE, FALSE, lifetimeMutexName.c_str());
+        lifetimeHandle = OpenMutexW(SYNCHRONIZE, FALSE, lifetimeMutexName.c_str());
         if (!lifetimeHandle) {
             fwprintf(stderr, L"Could not open the MirroWeb display lifetime mutex: %lu\n", GetLastError());
             return 1;
