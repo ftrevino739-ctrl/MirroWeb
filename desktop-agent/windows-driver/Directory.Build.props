@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'MirroWebDisplayDriver'">
+    <MirroWebDriverPackages>$(MSBuildThisFileDirectory)packages\</MirroWebDriverPackages>
+  </PropertyGroup>
+
+  <Import
+    Project="$(MirroWebDriverPackages)Microsoft.Windows.WDK.x64.10.0.28000.3231\build\native\Microsoft.Windows.WDK.x64.props"
+    Condition="'$(MSBuildProjectName)' == 'MirroWebDisplayDriver' and '$(Platform)' == 'x64' and Exists('$(MirroWebDriverPackages)Microsoft.Windows.WDK.x64.10.0.28000.3231\build\native\Microsoft.Windows.WDK.x64.props')" />
+  <Import
+    Project="$(MirroWebDriverPackages)Microsoft.Windows.SDK.CPP.x64.10.0.28000.3231\build\native\Microsoft.Windows.SDK.cpp.x64.props"
+    Condition="'$(MSBuildProjectName)' == 'MirroWebDisplayDriver' and '$(Platform)' == 'x64' and Exists('$(MirroWebDriverPackages)Microsoft.Windows.SDK.CPP.x64.10.0.28000.3231\build\native\Microsoft.Windows.SDK.cpp.x64.props')" />
+  <Import
+    Project="$(MirroWebDriverPackages)Microsoft.Windows.SDK.CPP.10.0.28000.3231\build\native\Microsoft.Windows.SDK.cpp.props"
+    Condition="'$(MSBuildProjectName)' == 'MirroWebDisplayDriver' and Exists('$(MirroWebDriverPackages)Microsoft.Windows.SDK.CPP.10.0.28000.3231\build\native\Microsoft.Windows.SDK.cpp.props')" />
+
+  <!-- NuGet WDK props omit trailing separators expected by the WDK tool targets. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'MirroWebDisplayDriver'">
+    <WDKContentRoot>$([MSBuild]::EnsureTrailingSlash('$(WDKContentRoot)'))</WDKContentRoot>
+    <WindowsSdkDir>$([MSBuild]::EnsureTrailingSlash('$(WindowsSdkDir)'))</WindowsSdkDir>
+    <WindowsSdkDir_10>$([MSBuild]::EnsureTrailingSlash('$(WindowsSdkDir_10)'))</WindowsSdkDir_10>
+    <UCRTContentRoot>$([MSBuild]::EnsureTrailingSlash('$(UCRTContentRoot)'))</UCRTContentRoot>
+  </PropertyGroup>
+</Project>

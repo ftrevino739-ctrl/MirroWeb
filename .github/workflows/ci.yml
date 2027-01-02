@@ -16,19 +16,85 @@ concurrency:
 jobs:
   web-checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --check app.js
+      - run: node --input-type=module --check < app.js
+      - run: node --check keyboard-input.mjs
       - run: node --check server/server.mjs
       - run: node --check server/test/server.test.js
+      - run: node --check server/test/pages-asset-paths.test.js
+      - run: node --check server/test/pages-browser.test.js
       - run: test -s index.html && test -s styles.css && test -s app.js
       - name: Install signaling smoke-test dependency
         working-directory: server
         run: npm install --no-audit --no-fund
+      - name: Run signaling integration tests
+        working-directory: server
+        run: node --test test/server.test.js
+      - name: Run keyboard input unit tests
+        run: node --test server/test/keyboard-input.test.js
+      - name: Verify GitHub Pages project-path assets
+        run: node --test server/test/pages-asset-paths.test.js
+      - name: Verify published GitHub Pages HTML and assets
+        run: |
+          node --input-type=module <<'NODE'
+          const base = new URL("https://ftrevino739-ctrl.github.io/MirroWeb/");
+          const timeout = { signal: AbortSignal.timeout(15000), cache: "no-store" };
+
+          const pageResponse = await fetch(base, timeout);
+          if (!pageResponse.ok) {
+            throw new Error(`Published GitHub Pages returned HTTP ${pageResponse.status}.`);
+          }
+          const html = await pageResponse.text();
+          if (!/<html\b/i.test(html) || !/<title>MirroWeb<\/title>/i.test(html)) {
+            throw new Error("Published GitHub Pages did not return the expected MirroWeb HTML document.");
+          }
+
+          const assets = [];
+          for (const tagMatch of html.matchAll(/<(script|link)\b[^>]*>/gi)) {
+            const tag = tagMatch[0];
+            const kind = tagMatch[1].toLowerCase();
+            const match = tag.match(/\b(?:src|href)\s*=\s*["']([^"']+)["']/i);
+            if (!match) continue;
+            if (kind === "link" && !/\brel=["']stylesheet["']/i.test(tag)) continue;
+            if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(match[1])) continue;
+            assets.push({ kind, reference: match[1] });
+          }
+          if (!assets.length) throw new Error("Published MirroWeb HTML did not reference local CSS or JavaScript assets.");
+
+          for (const asset of assets) {
+            const url = new URL(asset.reference, base);
+            if (url.origin !== base.origin || !url.pathname.startsWith(base.pathname)) {
+              throw new Error(`Published asset escaped the GitHub Pages project path: ${asset.reference}`);
+            }
+            const response = await fetch(url, timeout);
+            if (!response.ok) {
+              throw new Error(`Published asset ${asset.reference} returned HTTP ${response.status}.`);
+            }
+            const body = await response.text();
+            if (!body.trim()) throw new Error(`Published asset ${asset.reference} is empty.`);
+            if (asset.kind === "link" && !response.headers.get("content-type")?.includes("text/css")) {
+              throw new Error(`Published stylesheet has an unexpected content type: ${asset.reference}`);
+            }
+            console.log(`GitHub Pages asset OK: ${asset.reference} (HTTP ${response.status})`);
+          }
+
+          const currentViewer = html.includes('id="remoteControlButton"') && html.includes('id="fullscreenButton"');
+          console.log(`Published MirroWeb page is HTTP ${pageResponse.status}; detected ${currentViewer ? "remote-workspace viewer" : "older main-branch viewer"}.`);
+          NODE
+      - name: Install Playwright for published Pages browser test
+        working-directory: server
+        run: npm install --no-save --package-lock=false playwright
+      - name: Install Chromium for published Pages browser test
+        working-directory: server
+        run: npx playwright install --with-deps chromium
+      - name: Run published GitHub Pages browser test
+        working-directory: server
+        run: node --test test/pages-browser.test.js
       - name: Verify hosted HTTPS and WSS pairing
         working-directory: server
         run: |
@@ -53,6 +119,24 @@ jobs:
           }
           if (!healthy) throw new Error("Hosted MirroWeb signaling health check did not pass.");
 
+          const pagesOrigin = "https://ftrevino739-ctrl.github.io";
+          const pagesPreflight = await fetch(`${base}/api/redeem`, {
+            method: "OPTIONS",
+            headers: {
+              origin: pagesOrigin,
+              "access-control-request-method": "POST",
+              "access-control-request-headers": "content-type,authorization"
+            },
+            signal: AbortSignal.timeout(10000)
+          });
+          if (pagesPreflight.status !== 204 ||
+              pagesPreflight.headers.get("access-control-allow-origin") !== pagesOrigin ||
+              !pagesPreflight.headers.get("access-control-allow-methods")?.split(",").map(value => value.trim()).includes("POST") ||
+              !pagesPreflight.headers.get("access-control-allow-headers")?.split(",").map(value => value.trim()).includes("content-type") ||
+              !pagesPreflight.headers.get("access-control-allow-headers")?.split(",").map(value => value.trim()).includes("authorization")) {
+            throw new Error("Hosted signaling CORS does not allow the GitHub Pages viewer origin.");
+          }
+
           const pairResponse = await fetch(`${base}/api/pair`, {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -62,24 +146,99 @@ jobs:
           if (pairResponse.status !== 201) throw new Error(`Pair endpoint returned HTTP ${pairResponse.status}`);
           const pair = await pairResponse.json();
 
-          const socket = new WebSocket("wss://mirroweb.onrender.com/ws");
-          try {
-            await Promise.race([
-              once(socket, "open"),
-              new Promise((_, reject) => setTimeout(() => reject(new Error("WSS open timed out")), 10000))
-            ]);
-            const ready = once(socket, "message");
-            socket.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
-            const [raw] = await Promise.race([
-              ready,
-              new Promise((_, reject) => setTimeout(() => reject(new Error("WSS auth timed out")), 10000))
-            ]);
-            const message = JSON.parse(raw.toString());
-            if (message.type !== "ready" || message.role !== "host") {
-              throw new Error("Hosted WSS authentication returned an unexpected response.");
-            }
-          } finally {
-            socket.terminate();
+          const redeemResponse = await fetch(`${base}/api/redeem`, {
+            method: "POST",
+            headers: { "content-type": "application/json", origin: pagesOrigin },
+            body: JSON.stringify({ passcode: pair.passcode }),
+            signal: AbortSignal.timeout(10000)
+          });
+          if (redeemResponse.status !== 200 ||
+              redeemResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
+            throw new Error("GitHub Pages origin could not redeem a one-time pairing code.");
           }
-          console.log("Hosted MirroWeb HTTPS pairing and WSS authentication passed.");
+          const viewer = await redeemResponse.json();
+
+          const hostSocket = new WebSocket("wss://mirroweb.onrender.com/ws");
+          const viewerSocket = new WebSocket("wss://mirroweb.onrender.com/ws", {
+            headers: { Origin: pagesOrigin }
+          });
+          const waitForJsonMessage = (socket, label, predicate) => new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              socket.off("message", onMessage);
+              reject(new Error(`Timed out waiting for ${label}`));
+            }, 10000);
+            const onMessage = (raw, isBinary) => {
+              if (isBinary) return;
+              let message;
+              try { message = JSON.parse(raw.toString()); } catch { return; }
+              if (!predicate(message)) return;
+              clearTimeout(timer);
+              socket.off("message", onMessage);
+              resolve(message);
+            };
+            socket.on("message", onMessage);
+          });
+          try {
+            await Promise.all([
+              Promise.race([once(hostSocket, "open"), new Promise((_, reject) => setTimeout(() => reject(new Error("Host WSS open timed out")), 10000))]),
+              Promise.race([once(viewerSocket, "open"), new Promise((_, reject) => setTimeout(() => reject(new Error("Viewer WSS open timed out")), 10000))])
+            ]);
+
+            const hostReady = waitForJsonMessage(hostSocket, "host authentication", message => message.type === "ready");
+            hostSocket.send(JSON.stringify({ type: "auth", role: "host", token: pair.hostToken }));
+            const hostMessage = await hostReady;
+            if (hostMessage.role !== "host") throw new Error("Hosted WSS host authentication returned an unexpected response.");
+
+            const hostPeerReady = waitForJsonMessage(hostSocket, "host peer-ready notice", message => message.type === "peer-ready");
+            const viewerReady = waitForJsonMessage(viewerSocket, "viewer authentication", message => message.type === "ready");
+            const viewerPeerReady = waitForJsonMessage(viewerSocket, "viewer peer-ready notice", message => message.type === "peer-ready");
+            viewerSocket.send(JSON.stringify({ type: "auth", role: "viewer", token: viewer.viewerToken }));
+            const [hostPeerMessage, viewerMessage, viewerPeerMessage] = await Promise.all([hostPeerReady, viewerReady, viewerPeerReady]);
+            if (hostPeerMessage.type !== "peer-ready" || viewerPeerMessage.type !== "peer-ready" || viewerMessage.role !== "viewer") {
+              throw new Error("Hosted WSS peer readiness or viewer authentication returned an unexpected response.");
+            }
+
+            const probeFrame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+            const receivedFrame = new Promise((resolve, reject) => {
+              const timer = setTimeout(() => {
+                viewerSocket.off("message", onFrame);
+                reject(new Error("Timed out waiting for the relayed screen frame"));
+              }, 10000);
+              const onFrame = (raw, isBinary) => {
+                if (!isBinary) return;
+                clearTimeout(timer);
+                viewerSocket.off("message", onFrame);
+                resolve(Buffer.from(raw));
+              };
+              viewerSocket.on("message", onFrame);
+            });
+            hostSocket.send(probeFrame, { binary: true });
+            const actualFrame = await receivedFrame;
+            if (!actualFrame.equals(probeFrame)) throw new Error("The hosted signaling relay changed the binary probe frame.");
+            console.log("GitHub Pages-origin viewer authenticated; host peer-ready and binary frame relay probe passed.");
+          } finally {
+            hostSocket.terminate();
+            viewerSocket.terminate();
+          }
+          const iceResponse = await fetch(`${base}/api/ice-config`, {
+            headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` },
+            signal: AbortSignal.timeout(10000)
+          });
+          if (iceResponse.status === 404) {
+            console.warn("The live Render deployment does not expose /api/ice-config yet. Direct WebRTC is unavailable there; the authenticated WebSocket frame relay passed and remains the viewer fallback.");
+          } else {
+            if (!iceResponse.ok) {
+              throw new Error(`Authenticated ICE configuration returned HTTP ${iceResponse.status}.`);
+            }
+            if (iceResponse.headers.get("access-control-allow-origin") !== pagesOrigin) {
+              throw new Error("GitHub Pages origin is missing from the authenticated ICE response CORS headers.");
+            }
+            const iceConfig = await iceResponse.json();
+            if (!Array.isArray(iceConfig.iceServers) || !iceConfig.iceServers.length) {
+              throw new Error("Authenticated ICE configuration returned no ICE servers.");
+            }
+            console.log("Authenticated ICE configuration is available for direct WebRTC streaming.");
+          }
+
+          console.log("GitHub Pages CORS, pairing redemption, viewer WSS authentication, and binary WebSocket relay checks passed.");
           NODE

@@ -44,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Linux graphics dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libxkbcommon-dev libgl1-mesa-dev
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libxkbcommon-dev libgl1-mesa-dev libxdo-dev
       - uses: dtolnay/rust-toolchain@stable
       - name: Run Rust tests
         working-directory: desktop-agent
@@ -52,7 +52,121 @@ jobs:
       - name: Build host
         working-directory: desktop-agent
         run: cargo build --release
+      - name: Set up Python
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Validate virtual display EDID
+        if: runner.os == 'Windows'
+        run: python desktop-agent/windows-driver/verify_edid.py
+      - name: Set up MSBuild
+        if: runner.os == 'Windows'
+        uses: microsoft/setup-msbuild@v2
+        with:
+          msbuild-architecture: x64
+      - name: Set up NuGet
+        if: runner.os == 'Windows'
+        uses: nuget/setup-nuget@v4
+        with:
+          nuget-version: 'latest'
+      - name: Restore pinned Windows Driver Kit packages
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          nuget restore 'desktop-agent/windows-driver/packages.config' -PackagesDirectory 'desktop-agent/windows-driver/packages' -Source 'https://api.nuget.org/v3/index.json'
+          if ($LASTEXITCODE -ne 0) { throw 'Windows Driver Kit NuGet restore failed.' }
+          $wdkProps = 'desktop-agent/windows-driver/packages/Microsoft.Windows.WDK.x64.10.0.28000.3231/build/native/Microsoft.Windows.WDK.x64.props'
+          if (-not (Test-Path $wdkProps)) { throw 'The pinned Windows Driver Kit build props were not restored.' }
+      - name: Build MirroWeb IddCx virtual display driver
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $PWD 'desktop-agent/windows-driver/out/'
+          $packages = Join-Path $PWD 'desktop-agent/windows-driver/packages'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+
+          $stampInfDirectory = Join-Path $packages 'Microsoft.Windows.WDK.x64.10.0.28000.3231/c/bin/10.0.28000.0/x64'
+          $stampInfExecutable = Join-Path $stampInfDirectory 'stampinf.exe'
+          if (-not (Test-Path $stampInfExecutable)) { throw "The x64 StampInf executable is missing: $stampInfExecutable" }
+          $env:PATH = "$stampInfDirectory;$env:PATH"
+          Write-Host "Using WDK StampInf from $stampInfDirectory"
+
+          # Compile/package validation only. No test or production certificate is created or trusted in CI.
+          msbuild 'desktop-agent/windows-driver/MirroWebDisplayDriver.vcxproj' /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off "/p:OutDir=$output" "/p:StampInfToolPath=$stampInfDirectory"
+          if ($LASTEXITCODE -ne 0) { throw 'MirroWeb IddCx virtual display driver build failed.' }
+          if (-not (Test-Path (Join-Path $output 'MirroWebDisplayDriver.dll'))) { throw 'The MirroWeb IddCx driver DLL was not produced in the package directory.' }
+      - name: Verify unsigned MirroWeb driver package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = 'desktop-agent/windows-driver/out/MirroWebDisplayDriver'
+          $required = @(
+            (Join-Path $package 'MirroWebDisplayDriver.inf'),
+            (Join-Path $package 'MirroWebDisplayDriver.dll')
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path $file)) { throw "Required driver package file is missing: $file" }
+          }
+          $catalog = Get-ChildItem -LiteralPath $package -Filter '*.cat' | Select-Object -First 1
+          if (-not $catalog) { throw 'The WDK did not generate the MirroWeb driver catalog.' }
+          $signature = Get-AuthenticodeSignature -LiteralPath $catalog.FullName
+          if ($signature.Status -ne 'NotSigned') {
+            throw "Expected an unsigned development catalog with SignMode=Off; found $($signature.Status)."
+          }
+          Write-Host "Verified INF, driver DLL and unsigned catalog: $($catalog.Name)"
+          $driverStatus = @'
+          UNSIGNED DEVELOPMENT DRIVER PACKAGE
+
+          This IddCx driver package is not signed and cannot be installed on a normal Windows installation.
+          Do not enable test-signing mode or weaken Windows security to install it.
+          A Microsoft-trusted driver signature is required before the virtual display can be activated.
+          '@
+          Set-Content -LiteralPath (Join-Path $package 'INSTALLATION-STATUS.txt') -Value $driverStatus -Encoding UTF8
+          Write-Warning 'This driver package is intentionally unsigned and is not installable on a normal Windows system.'
+          $installerScript = Join-Path $package 'Install-MirroWebDriver.ps1'
+          Copy-Item 'desktop-agent/windows-driver/Install-MirroWebDriver.ps1' $installerScript
+          & pwsh -NoProfile -File $installerScript -ValidateOnly
+          if ($LASTEXITCODE -ne 0) { throw 'MirroWeb driver package installer validation failed.' }
+
+      - name: Upload unsigned MirroWeb driver package
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mirroweb-windows-driver-unsigned
+          path: desktop-agent/windows-driver/out/MirroWebDisplayDriver/*
+          if-no-files-found: error
+
+      - name: Prepare Microsoft driver attestation submission CAB
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & 'desktop-agent/windows-driver/Package-MirroWebDriverAttestation.ps1' -OutputDirectory 'dist/windows/driver-submission'
+
+      - name: Upload Microsoft driver attestation submission CAB
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: driver-attestation-submission-cab
+          path: dist/windows/driver-submission/MirroWeb-Driver-Attestation.cab
+          if-no-files-found: error
+
+      - name: Build MirroWeb virtual display controller
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $PWD 'desktop-agent/windows-driver/out/'
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          msbuild 'desktop-agent/windows-driver/MirroWebDisplayControl.vcxproj' /m /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$output"
+          if ($LASTEXITCODE -ne 0) { throw 'MirroWeb virtual display controller build failed.' }
+          if (-not (Test-Path (Join-Path $output 'MirroWebDisplayControl.exe'))) { throw 'The display controller executable was not produced.' }
       - name: Upload host executable
+        if: runner.os != 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: mirroweb-host-${{ matrix.artifact }}
@@ -78,7 +192,7 @@ jobs:
             <key>CFBundleName</key><string>MirroWeb</string>
             <key>CFBundleDisplayName</key><string>MirroWeb</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.5.0</string>
+            <key>CFBundleShortVersionString</key><string>0.6.0</string>
             <key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER}</string>
             <key>LSMinimumSystemVersion</key><string>11.0</string>
             <key>NSHighResolutionCapable</key><true/>
@@ -107,9 +221,43 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path dist/windows/portable | Out-Null
+          $displayController = 'desktop-agent/windows-driver/out/MirroWebDisplayControl.exe'
+          $driverPackage = 'desktop-agent/windows-driver/out/MirroWebDisplayDriver'
+          $driverDestination = 'dist/windows/portable/driver'
+          if (-not (Test-Path $displayController)) { throw 'The MirroWeb virtual display controller is missing from the Windows package.' }
+          foreach ($requiredFile in @('MirroWebDisplayDriver.inf', 'MirroWebDisplayDriver.dll', 'INSTALLATION-STATUS.txt')) {
+            if (-not (Test-Path (Join-Path $driverPackage $requiredFile))) { throw "The MirroWeb driver package is missing $requiredFile." }
+          }
+          if (-not (Get-ChildItem -LiteralPath $driverPackage -Filter '*.cat' -ErrorAction SilentlyContinue)) {
+            throw 'The MirroWeb driver catalog is missing from the Windows package.'
+          }
+          New-Item -ItemType Directory -Force -Path $driverDestination | Out-Null
+          Copy-Item (Join-Path $driverPackage '*') $driverDestination -Recurse
           Copy-Item desktop-agent/target/release/mirroweb-host.exe dist/windows/portable/
+          Copy-Item $displayController dist/windows/portable/
           Copy-Item desktop-agent/README.md dist/windows/portable/README.md
-          Compress-Archive -Path dist/windows/portable/* -DestinationPath dist/windows/MirroWeb-Host-Windows-x64.zip
+          $zipPath = 'dist/windows/MirroWeb-Host-Windows-x64.zip'
+          Compress-Archive -Path dist/windows/portable/* -DestinationPath $zipPath
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $PWD $zipPath))
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
+            $requiredEntries = @(
+              'mirroweb-host.exe',
+              'MirroWebDisplayControl.exe',
+              'driver/MirroWebDisplayDriver.inf',
+              'driver/Install-MirroWebDriver.ps1',
+              'driver/MirroWebDisplayDriver.dll',
+              'driver/mirrowebdisplaydriver.cat',
+              'driver/INSTALLATION-STATUS.txt'
+            )
+            foreach ($entry in $requiredEntries) {
+              if ($entries -notcontains $entry) { throw "The Windows ZIP is missing required file: $entry" }
+            }
+            Write-Host "Verified all $($requiredEntries.Count) required Host, controller, and driver package entries in the Windows ZIP."
+          } finally {
+            $archive.Dispose()
+          }
           choco install innosetup --no-progress -y
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
           if (-not (Test-Path $iscc)) { throw 'Inno Setup compiler was not found.' }

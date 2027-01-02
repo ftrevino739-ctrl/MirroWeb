@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod connection;
+mod display;
+mod webrtc_bridge;
+mod video_encoder;
 
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -99,29 +102,144 @@ fn validate_signaling_url(value: &str) -> Result<(), String> {
 type CaptureResult = Result<(u32, u32, String, Vec<u8>), String>;
 
 fn capture_screen_data() -> CaptureResult {
-    let monitors =
-        xcap::Monitor::all().map_err(|error| format!("Could not list displays: {error}"))?;
-    let primary_index = monitors
-        .iter()
-        .position(|monitor| monitor.is_primary().unwrap_or(false));
-    let monitor = match primary_index {
-        Some(index) => monitors.into_iter().nth(index),
-        None => monitors.into_iter().next(),
-    }
-    .ok_or_else(|| "No display was detected.".to_owned())?;
-    let display_name = monitor
-        .friendly_name()
-        .unwrap_or_else(|_| "Primary display".to_owned());
-    let image = monitor
-        .capture_image()
-        .map_err(|error| format!("Screen capture failed: {error}"))?;
+    let frame = display::capture_target_display()?;
+    Ok((frame.width, frame.height, frame.name, frame.rgba))
+}
 
-    Ok((
-        image.width(),
-        image.height(),
-        display_name,
-        image.as_raw().clone(),
-    ))
+#[cfg(target_os = "windows")]
+fn start_virtual_display_controller() -> Result<std::process::Child, String> {
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+        time::{Duration, Instant},
+    };
+
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+    let host_exe = std::env::current_exe()
+        .map_err(|error| format!("Could not locate MirroWeb Host: {error}"))?;
+    let host_dir = host_exe
+        .parent()
+        .ok_or_else(|| "Could not locate the MirroWeb Host installation folder.".to_owned())?;
+
+    let candidates = [
+        host_dir.join("MirroWebDisplayControl.exe"),
+        host_dir.join("windows-driver").join("out").join("MirroWebDisplayControl.exe"),
+        host_dir
+            .join("..")
+            .join("..")
+            .join("windows-driver")
+            .join("out")
+            .join("MirroWebDisplayControl.exe"),
+    ];
+    let controller_path = candidates
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            "MirroWebDisplayControl.exe is missing. Reinstall the complete MirroWeb Windows package."
+                .to_owned()
+        })?;
+
+    let mut child = Command::new(&controller_path)
+        .arg("--service")
+        .arg(std::process::id().to_string())
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not start the MirroWeb display controller: {error}"))?;
+
+    // Allow time for the Windows UAC consent prompt and subsequent PnP/IddCx monitor startup.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut monitor_enumerated = false;
+    let mut next_topology_attempt = Instant::now();
+    let mut last_display_error =
+        "Windows has not enumerated the MirroWeb virtual monitor yet.".to_owned();
+
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                let diagnostics = read_display_controller_output(&mut child);
+                return Err(format!(
+                    "MirroWebDisplayControl.exe exited before Windows exposed the virtual monitor ({status}).{diagnostics} Check the driver's installation/signature and the MirroWeb device status in Device Manager."
+                ));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Could not monitor the MirroWeb display controller: {error}"));
+            }
+        }
+
+        // SwDeviceCreate's callback only confirms PnP enumeration of the software
+        // device; the IDD may not have started or reported its monitor yet. Reapply
+        // Extend at a bounded interval until MirroWeb is visible as an active output.
+        if !monitor_enumerated && Instant::now() >= next_topology_attempt {
+            match display::enable_extended_topology() {
+                Ok(()) => match display::mirroweb_display_bounds() {
+                    Ok(_) => monitor_enumerated = true,
+                    Err(error) => {
+                        last_display_error = error;
+                        next_topology_attempt = Instant::now() + Duration::from_secs(1);
+                    }
+                },
+                Err(error) => {
+                    last_display_error = error;
+                    next_topology_attempt = Instant::now() + Duration::from_secs(1);
+                }
+            }
+        }
+
+        if monitor_enumerated {
+            match display::verify_mirroweb_capture_ready() {
+                Ok(()) => return Ok(child),
+                Err(error) => {
+                    last_display_error = error;
+                    if display::mirroweb_display_bounds().is_err() {
+                        monitor_enumerated = false;
+                        next_topology_attempt = Instant::now() + Duration::from_secs(1);
+                    }
+                }
+            }
+        }
+
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let status = child.wait().ok();
+            let diagnostics = read_display_controller_output(&mut child);
+            return Err(format!(
+                "Windows could not prepare the MirroWeb extended display within 60 seconds (controller exit: {}).{diagnostics} {last_display_error}",
+                status.map(|value| value.to_string()).unwrap_or_else(|| "unknown".to_owned())
+            ));
+        }
+
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
+
+#[cfg(target_os = "windows")]
+fn append_display_controller_stream<T: std::io::Read>(
+    label: &str,
+    stream: Option<T>,
+    diagnostics: &mut String,
+) {
+    if let Some(mut stream) = stream {
+        let mut output = String::new();
+        if stream.read_to_string(&mut output).is_ok() && !output.trim().is_empty() {
+            diagnostics.push_str(&format!(" Controller {label}: {}", output.trim()));
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn read_display_controller_output(child: &mut std::process::Child) -> String {
+    let mut diagnostics = String::new();
+    append_display_controller_stream("stdout", child.stdout.take(), &mut diagnostics);
+    append_display_controller_stream("stderr", child.stderr.take(), &mut diagnostics);
+    diagnostics
 }
 
 struct MirroWebHost {
@@ -137,6 +255,14 @@ struct MirroWebHost {
     pairing_pending: bool,
     connected: bool,
     passcode: String,
+    remote_control_enabled: bool,
+    control_signal: Arc<AtomicBool>,
+    #[cfg(target_os = "windows")]
+    display_controller: Option<std::process::Child>,
+    #[cfg(target_os = "windows")]
+    display_start_receiver: Option<Receiver<Result<std::process::Child, String>>>,
+    #[cfg(target_os = "windows")]
+    display_start_pending: bool,
 }
 
 impl Default for MirroWebHost {
@@ -154,6 +280,14 @@ impl Default for MirroWebHost {
             pairing_pending: false,
             connected: false,
             passcode: String::new(),
+            remote_control_enabled: false,
+            control_signal: Arc::new(AtomicBool::new(false)),
+            #[cfg(target_os = "windows")]
+            display_controller: None,
+            #[cfg(target_os = "windows")]
+            display_start_receiver: None,
+            #[cfg(target_os = "windows")]
+            display_start_pending: false,
         }
     }
 }
@@ -172,6 +306,69 @@ impl MirroWebHost {
 
     fn start_pairing(&mut self, ctx: &egui::Context) {
         if self.pairing_pending { return; }
+
+        #[cfg(target_os = "windows")]
+        {
+            if self.display_start_pending { return; }
+
+            let controller_status = self
+                .display_controller
+                .as_mut()
+                .map(|controller| controller.try_wait());
+            match controller_status {
+                Some(Ok(None)) => {
+                    match display::prepare_mirroweb_extended_display() {
+                        Ok(_) => {
+                            self.begin_pairing_connection(ctx);
+                            return;
+                        }
+                        Err(error) => {
+                            // A live helper without a usable extended display is stale.
+                            // Remove its software device and report the actual activation error.
+                            if let Some(mut controller) = self.display_controller.take() {
+                                let _ = controller.kill();
+                                let _ = controller.wait();
+                            }
+                            self.status = format!(
+                                "The existing MirroWeb display could not be reactivated: {error}"
+                            );
+                            return;
+                        }
+                    }
+                }
+                Some(Ok(Some(_))) => self.display_controller = None,
+                Some(Err(error)) => {
+                    if let Some(mut controller) = self.display_controller.take() {
+                        let _ = controller.kill();
+                        let _ = controller.wait();
+                    }
+                    self.status = format!("Could not check the virtual display controller: {error}");
+                    return;
+                }
+                None => {}
+            }
+
+            let (tx, rx) = mpsc::channel();
+            self.display_start_receiver = Some(rx);
+            self.display_start_pending = true;
+            self.passcode.clear();
+            self.status = "Starting the MirroWeb virtual display in Windows…".to_owned();
+
+            let repaint = ctx.clone();
+            thread::spawn(move || {
+                let result = start_virtual_display_controller();
+                let _ = tx.send(result);
+                repaint.request_repaint();
+            });
+            return;
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        self.begin_pairing_connection(ctx);
+    }
+
+    fn begin_pairing_connection(&mut self, ctx: &egui::Context) {
+        if self.pairing_pending { return; }
         if let Err(error) = validate_signaling_url(&self.config.signaling_url) {
             self.status = error;
             return;
@@ -180,6 +377,7 @@ impl MirroWebHost {
             self.status = "The built-in signaling endpoint is unavailable.".to_owned();
             return;
         }
+
         let (tx, rx) = mpsc::channel();
         self.connection_receiver = Some(rx);
         let stop = Arc::new(AtomicBool::new(false));
@@ -189,7 +387,49 @@ impl MirroWebHost {
         self.status = "Requesting a one-time passcode…".to_owned();
         let url = self.config.signaling_url.clone();
         let repaint = ctx.clone();
-        thread::spawn(move || connection::pair_and_wait(&url, tx, repaint, stop));
+        let control_signal = self.control_signal.clone();
+        thread::spawn(move || connection::pair_and_wait(&url, tx, repaint, stop, control_signal));
+    }
+
+    #[cfg(target_os = "windows")]
+    fn collect_display_controller(&mut self, ctx: &egui::Context) {
+        let result = self.display_start_receiver.as_ref().and_then(|receiver| {
+            match receiver.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => Some(Err(
+                    "The virtual display startup worker stopped unexpectedly.".to_owned()
+                )),
+            }
+        });
+
+        if let Some(result) = result {
+            self.display_start_receiver = None;
+            self.display_start_pending = false;
+            match result {
+                Ok(controller) => {
+                    self.display_controller = Some(controller);
+                    self.status = "MirroWeb virtual display ready. Requesting a pairing code…".to_owned();
+                    self.begin_pairing_connection(ctx);
+                }
+                Err(error) => self.status = error,
+            }
+        }
+
+        if self.display_start_pending {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    fn pairing_start_pending(&self) -> bool {
+        #[cfg(target_os = "windows")]
+        {
+            self.pairing_pending || self.display_start_pending
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            self.pairing_pending
+        }
     }
 
     fn collect_connection(&mut self, ctx: &egui::Context) {
@@ -276,6 +516,8 @@ impl MirroWebHost {
 impl eframe::App for MirroWebHost {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.collect_capture(ctx);
+        #[cfg(target_os = "windows")]
+        self.collect_display_controller(ctx);
         self.collect_connection(ctx);
 
         egui::CentralPanel::default()
@@ -322,12 +564,20 @@ impl eframe::App for MirroWebHost {
 
                 ui.add_space(18.0);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.pairing_pending, egui::Button::new("Generate pairing code")).clicked() {
+                    let control_changed = ui.checkbox(&mut self.remote_control_enabled, "Allow remote mouse and keyboard").changed();
+                    if control_changed {
+                        self.control_signal.store(self.remote_control_enabled, Ordering::Relaxed);
+                    }
+                });
+                ui.small("Remote control stays off until you explicitly enable it here. macOS may ask for Accessibility permission.");
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.pairing_start_pending(), egui::Button::new("Generate pairing code")).clicked() {
                         self.start_pairing(ctx);
                     }
-                    if self.pairing_pending {
+                    if self.pairing_start_pending() {
                         ui.spinner();
-                        if ui.button("Stop session").clicked() {
+                        if self.pairing_pending && ui.button("Stop session").clicked() {
                             self.stop_session();
                         }
                     }
@@ -384,7 +634,7 @@ impl eframe::App for MirroWebHost {
                 ui.separator();
                 ui.add_space(12.0);
                 ui.label("Screen streaming");
-                ui.small("When a browser pairs, the host sends compressed screen frames. Remote keyboard and mouse control are not enabled.");
+                ui.small(if self.remote_control_enabled { "Remote input is enabled for the paired viewer. Turn this off at any time to revoke control." } else { "Remote input is disabled. Enable the consent switch above to allow mouse and keyboard events." });
             });
     }
 }
@@ -423,6 +673,49 @@ fn main() -> eframe::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{save_config, validate_signaling_url, HostConfig, DEFAULT_SIGNALING_URL};
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn captures_both_display_controller_output_streams() {
+        use std::io::Cursor;
+
+        let mut diagnostics = String::new();
+        super::append_display_controller_stream(
+            "stdout",
+            Some(Cursor::new(b"virtual display device created\n".to_vec())),
+            &mut diagnostics,
+        );
+        super::append_display_controller_stream(
+            "stderr",
+            Some(Cursor::new(b"device start failed\n".to_vec())),
+            &mut diagnostics,
+        );
+
+        assert_eq!(
+            diagnostics,
+            " Controller stdout: virtual display device created Controller stderr: device start failed"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn ignores_empty_display_controller_output_streams() {
+        use std::io::Cursor;
+
+        let mut diagnostics = String::new();
+        super::append_display_controller_stream(
+            "stdout",
+            Some(Cursor::new(b"  \n".to_vec())),
+            &mut diagnostics,
+        );
+        super::append_display_controller_stream::<Cursor<Vec<u8>>>(
+            "stderr",
+            None,
+            &mut diagnostics,
+        );
+
+        assert!(diagnostics.is_empty());
+    }
+
 
     #[test]
     fn accepts_empty_server_until_configured() {

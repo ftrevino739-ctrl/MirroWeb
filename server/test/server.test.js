@@ -4,7 +4,10 @@ import { once } from "node:events";
 import WebSocket from "ws";
 
 process.env.MIRROWEB_TEST_NO_LISTEN = "1";
-process.env.ALLOWED_ORIGINS = "https://viewer.example";
+process.env.ALLOWED_ORIGINS = "https://viewer.example,https://ftrevino739-ctrl.github.io";
+process.env.MIRROWEB_TURN_URLS = "turn:turn.example.test:3478?transport=udp,turns:turn.example.test:5349?transport=tcp";
+process.env.MIRROWEB_TURN_USERNAME = "test-user";
+process.env.MIRROWEB_TURN_CREDENTIAL = "test-credential";
 const { server, wss, sessions, codeIndex, clean, stopMaintenance } = await import("../server.mjs");
 
 let baseUrl;
@@ -67,6 +70,28 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.equal(response.headers.get("access-control-allow-headers"), "content-type,authorization");
   });
 
+  await t.test("GitHub Pages origin receives scoped CORS access", async () => {
+    const origin = "https://ftrevino739-ctrl.github.io";
+    const health = await fetch(`${baseUrl}/health`, {
+      headers: { origin }
+    });
+    assert.equal(health.status, 200);
+    assert.equal(health.headers.get("access-control-allow-origin"), origin);
+
+    const preflight = await fetch(`${baseUrl}/api/redeem`, {
+      method: "OPTIONS",
+      headers: {
+        origin,
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type"
+      }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+    assert.equal(preflight.headers.get("access-control-allow-methods"), "POST,GET,OPTIONS");
+    assert.equal(preflight.headers.get("access-control-allow-headers"), "content-type,authorization");
+  });
+
   await t.test("unapproved origins are rejected and never receive wildcard CORS", async () => {
     const rejected = await fetch(`${baseUrl}/health`, {
       headers: { origin: "https://attacker.example" }
@@ -97,15 +122,38 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.equal(typeof pair.hostToken, "string");
     assert.equal(pair.expiresInSeconds, 300);
 
+    const pagesOrigin = "https://ftrevino739-ctrl.github.io";
     const redeemResponse = await fetch(`${baseUrl}/api/redeem`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", origin: pagesOrigin },
       body: JSON.stringify({ passcode: pair.passcode })
     });
     assert.equal(redeemResponse.status, 200);
+    assert.equal(redeemResponse.headers.get("access-control-allow-origin"), pagesOrigin);
     const viewer = await redeemResponse.json();
     assert.equal(typeof viewer.viewerToken, "string");
     assert.equal(viewer.expiresInSeconds, 3600);
+
+    const unauthenticatedIce = await fetch(`${baseUrl}/api/ice-config`);
+    assert.equal(unauthenticatedIce.status, 401);
+    const [hostIceResponse, viewerIceResponse] = await Promise.all([
+      fetch(`${baseUrl}/api/ice-config`, { headers: { authorization: `Bearer ${pair.hostToken}` } }),
+      fetch(`${baseUrl}/api/ice-config`, { headers: { origin: pagesOrigin, authorization: `Bearer ${viewer.viewerToken}` } })
+    ]);
+    assert.equal(hostIceResponse.status, 200);
+    assert.equal(viewerIceResponse.status, 200);
+    assert.equal(viewerIceResponse.headers.get("access-control-allow-origin"), pagesOrigin);
+    const hostIce = await hostIceResponse.json();
+    const viewerIce = await viewerIceResponse.json();
+    assert.deepEqual(hostIce, viewerIce);
+    assert.deepEqual(hostIce.iceServers, [
+      { urls: ["stun:stun.l.google.com:19302"] },
+      {
+        urls: ["turn:turn.example.test:3478?transport=udp", "turns:turn.example.test:5349?transport=tcp"],
+        username: "test-user",
+        credential: "test-credential"
+      }
+    ]);
 
     const replay = await fetch(`${baseUrl}/api/redeem`, {
       method: "POST",
@@ -115,7 +163,7 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     assert.equal(replay.status, 404);
 
     const host = new WebSocket(wsUrl);
-    const browser = new WebSocket(wsUrl);
+    const browser = new WebSocket(wsUrl, { headers: { Origin: pagesOrigin } });
     await Promise.all([withTimeout(once(host, "open"), "host websocket open"), withTimeout(once(browser, "open"), "viewer websocket open")]);
 
     const hostReady = once(host, "message");
@@ -129,6 +177,53 @@ test("MirroWeb signaling integration", { timeout: 60000 }, async (t) => {
     const browserMessage = JSON.parse((await withTimeout(browserReady, "viewer authentication"))[0].toString());
     assert.equal(browserMessage.type, "ready");
     assert.equal(browserMessage.role, "viewer");
+
+    const controlStatus = once(browser, "message");
+    host.send(JSON.stringify({ type: "control-status", payload: { enabled: true } }));
+    const [controlRaw] = await withTimeout(controlStatus, "host control consent relay");
+    assert.deepEqual(JSON.parse(controlRaw.toString()), { type: "control-status", payload: { enabled: true } });
+
+    for (const [sender, receiver, type, payload] of [
+      [browser, host, "offer", { type: "offer", sdp: "v=0\\r\\no=- 1 1 IN IP4 127.0.0.1\\r\\ns=-\\r\\nt=0 0\\r\\n" }],
+      [host, browser, "answer", { type: "answer", sdp: "v=0\\r\\no=- 2 2 IN IP4 127.0.0.1\\r\\ns=-\\r\\nt=0 0\\r\\n" }],
+      [browser, host, "ice", { candidate: "candidate:1 1 UDP 2122260223 192.0.2.1 50000 typ host", sdpMid: "0", sdpMLineIndex: 0 }],
+      [host, browser, "ice", { candidate: "candidate:2 1 UDP 2122260223 192.0.2.2 50001 typ host", sdpMid: "0", sdpMLineIndex: 0 }]
+    ]) {
+      const relayed = once(receiver, "message");
+      sender.send(JSON.stringify({ type, payload }));
+      const [raw] = await withTimeout(relayed, `WebRTC ${type} signaling relay`);
+      assert.deepEqual(JSON.parse(raw.toString()), { type, payload });
+    }
+
+    const webRtcError = once(browser, "message");
+    host.send(JSON.stringify({ type: "webrtc-error", payload: { message: "test negotiation failure" } }));
+    const [webRtcErrorRaw] = await withTimeout(webRtcError, "WebRTC negotiation error relay");
+    assert.deepEqual(JSON.parse(webRtcErrorRaw.toString()), {
+      type: "webrtc-error",
+      payload: { message: "test negotiation failure" }
+    });
+
+    let rejectedSignalWasRelayed = false;
+    const watchRejectedSignal = () => { rejectedSignalWasRelayed = true; };
+    host.on("message", watchRejectedSignal);
+    browser.on("message", watchRejectedSignal);
+    browser.send(JSON.stringify({ type: "offer", payload: { type: "answer", sdp: "v=0\\r\\n" } }));
+    host.send(JSON.stringify({ type: "offer", payload: { type: "offer", sdp: "v=0\\r\\n" } }));
+    browser.send(JSON.stringify({ type: "answer", payload: { type: "answer", sdp: "v=0\\r\\n" } }));
+    browser.send(JSON.stringify({ type: "offer", payload: { type: "offer", sdp: "x".repeat(256 * 1024 + 1) } }));
+    browser.send(JSON.stringify({ type: "ice", payload: { candidate: "x".repeat(8193) } }));
+    await new Promise(resolve => setTimeout(resolve, 150));
+    host.off("message", watchRejectedSignal);
+    browser.off("message", watchRejectedSignal);
+    assert.equal(rejectedSignalWasRelayed, false, "invalid or wrong-direction WebRTC signaling must not be relayed");
+
+    let viewerSpoofedHost = false;
+    const onUnexpectedHostMessage = () => { viewerSpoofedHost = true; };
+    host.on("message", onUnexpectedHostMessage);
+    browser.send(JSON.stringify({ type: "control-status", payload: { enabled: true } }));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    host.off("message", onUnexpectedHostMessage);
+    assert.equal(viewerSpoofedHost, false, "viewer must not be allowed to change host consent state");
 
     const frame = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
     const browserFrame = new Promise((resolve) => {

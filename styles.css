@@ -1,29 +1,104 @@
 *{box-sizing:border-box}
-:root{color-scheme:dark;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#090909;color:#f4f1eb;font-synthesis:none;text-rendering:optimizeLegibility}
+:root{color-scheme:dark;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#090909;color:#f3f0e9;font-synthesis:none;text-rendering:optimizeLegibility}
 html,body{width:100%;min-height:100%;margin:0}
-body{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,rgba(190,157,100,.09),transparent 42%),#090909;color:#f4f1eb}
-.redeem{min-height:100vh;display:grid;place-items:center;padding:24px}
-.panel{width:min(480px,100%);padding:clamp(24px,5vw,36px);border:1px solid rgba(255,255,255,.12);border-radius:24px;background:rgba(23,23,22,.78);box-shadow:0 24px 80px rgba(0,0,0,.48),inset 0 1px rgba(255,255,255,.06);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px)}
-h1{margin:0;font-size:25px;font-weight:620;letter-spacing:-.055em}
-.intro{margin:9px 0 28px;color:#a7a39b;font-size:14px;line-height:1.55}
+body{min-height:100vh;background:radial-gradient(ellipse at 50% -18%,rgba(190,157,100,.11),transparent 45%),#090909}
+button,input{font:inherit}
+.app-shell{min-height:100vh;display:flex;flex-direction:column}
+.topbar{height:64px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 30px;border-bottom:1px solid rgba(255,255,255,.08);background:rgba(12,12,12,.78);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
+.brand{color:#f4f0e8;text-decoration:none;font-size:19px;font-weight:650;letter-spacing:-.055em}
+.topbar-caption{color:#77736c;font-size:12px;letter-spacing:.025em}
+.connection-pill{display:flex;align-items:center;gap:8px;color:#8e8980;font-size:11px}
+.connection-pill i{width:7px;height:7px;border-radius:50%;background:#77736c;box-shadow:0 0 0 3px rgba(255,255,255,.04)}
+.connection-pill[data-state=connected]{color:#d2bd91}
+.connection-pill[data-state=connected] i{background:#c5a66c;box-shadow:0 0 0 3px rgba(197,166,108,.13)}
+.workspace{width:100%;margin:0 auto;padding:12px;display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;flex:1;min-height:0}
+.connect-panel,.viewer-panel{border:1px solid rgba(255,255,255,.1);border-radius:19px;background:rgba(22,22,21,.76);box-shadow:0 18px 55px rgba(0,0,0,.24),inset 0 1px rgba(255,255,255,.035)}
+.connect-panel{align-self:start;padding:20px}
+.eyebrow{margin:0 0 12px;color:#bda477;font-size:9px;font-weight:700;letter-spacing:.16em}
+h1{margin:0;font-size:21px;font-weight:580;letter-spacing:-.045em;line-height:1.22}
+.intro{margin:10px 0 27px;color:#969188;font-size:12px;line-height:1.6}
 form{display:grid;gap:9px}
-label{margin-top:4px;font-size:12px;font-weight:600;letter-spacing:.02em;color:#c9c2b4}
-input{width:100%;min-width:0;height:48px;padding:0 14px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(255,255,255,.045);color:#f8f5ef;font:inherit;font-size:15px;letter-spacing:.12em;outline:none;transition:border-color .18s ease,background .18s ease,box-shadow .18s ease}
-input::placeholder{color:#77736c;letter-spacing:0}
-input:focus{border-color:rgba(202,171,112,.72);background:rgba(255,255,255,.065);box-shadow:0 0 0 3px rgba(202,171,112,.12)}
-.code-row{display:flex;gap:10px}
-.code-row input{flex:1}
-button{height:48px;padding:0 20px;border:1px solid rgba(220,190,135,.52);border-radius:12px;background:linear-gradient(180deg,#d3b77f,#b99a60);color:#17130c;font:inherit;font-size:13px;font-weight:700;cursor:pointer;transition:transform .18s ease,filter .18s ease,opacity .18s ease}
+label{color:#c9c2b4;font-size:11px;font-weight:600}
+.code-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+input{width:100%;min-width:0;height:44px;padding:0 12px;border:1px solid rgba(255,255,255,.13);border-radius:10px;background:rgba(255,255,255,.04);color:#f8f5ef;font-size:13px;letter-spacing:.1em;outline:none;transition:border-color .18s,box-shadow .18s}
+input::placeholder{color:#6f6b64;letter-spacing:0}
+input:focus{border-color:rgba(202,171,112,.72);box-shadow:0 0 0 3px rgba(202,171,112,.1)}
+button{height:44px;padding:0 16px;border:1px solid rgba(220,190,135,.52);border-radius:10px;background:linear-gradient(180deg,#d3b77f,#b99a60);color:#17130c;font-size:12px;font-weight:700;cursor:pointer;transition:filter .18s,transform .18s,opacity .18s}
 button:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px)}
-button:active:not(:disabled){transform:translateY(0)}
-button:disabled{opacity:.42;cursor:not-allowed}
-.status{min-height:20px;margin:16px 0 12px;color:#a7a39b;font-size:12px;line-height:1.5}
-.status[data-state="connected"]{color:#cbb27f}
-.status[data-state="error"]{color:#e39b91}
-.remote-view{min-height:210px;display:grid;place-items:center;overflow:hidden;padding:18px;border:1px solid rgba(255,255,255,.1);border-radius:16px;background:rgba(0,0,0,.3);color:#88847c;text-align:center;font-size:12px;line-height:1.5}
-.secondary{width:100%;margin-top:12px;background:rgba(255,255,255,.045);color:#ded9ce;border-color:rgba(255,255,255,.13)}
-.secondary:hover:not(:disabled){background:rgba(255,255,255,.08);filter:none}
-.remote-view img{display:block;width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:8px}
-.remote-view img[hidden],.remote-view span[hidden]{display:none}
-@media(max-width:440px){.redeem{padding:14px}.panel{padding:23px;border-radius:20px}.code-row{flex-direction:column}.code-row button{width:100%}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+button:disabled{opacity:.4;cursor:not-allowed}
+.status{min-height:32px;margin:14px 0 16px;color:#a7a39b;font-size:11px;line-height:1.55}
+.status[data-state=connected]{color:#cbb27f}
+.status[data-state=error]{color:#e39b91}
+.security-note{display:flex;align-items:flex-start;gap:9px;padding:12px;border:1px solid rgba(255,255,255,.07);border-radius:10px;background:rgba(255,255,255,.025);color:#858077;font-size:10px;line-height:1.5}
+.lock-mark{color:#bda477;font-size:15px;line-height:1}
+.secondary{width:100%;margin-top:12px;background:rgba(255,255,255,.035);color:#d9d4ca;border-color:rgba(255,255,255,.12)}
+.secondary:hover:not(:disabled){background:rgba(255,255,255,.07);filter:none}
+.viewer-panel{display:flex;flex-direction:column;min-width:0;min-height:calc(100dvh - 88px);overflow:hidden}
+.viewer-toolbar,.viewer-footer{height:48px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid rgba(255,255,255,.075)}
+.viewer-title,.viewer-actions{display:flex;align-items:center;gap:10px}
+.viewer-title{font-size:11px;font-weight:600;color:#d9d4ca}
+.screen-mark{color:#c3a574;font-size:14px}
+.frame-state,.viewer-footer{color:#77736c;font-size:10px}
+.control-button{height:32px;padding:0 11px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.035);color:#a9a398;font-size:10px;font-weight:600}
+.control-button[aria-pressed=true]{border-color:rgba(197,166,108,.55);background:rgba(197,166,108,.12);color:#dfc895}
+.icon-button{width:32px;height:32px;padding:0;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.035);color:#c9c2b4;font-size:17px;font-weight:400}
+.icon-button:hover:not(:disabled){background:rgba(255,255,255,.09);filter:none}
+.remote-view{position:relative;flex:1;min-height:calc(100dvh - 168px);display:grid;place-items:center;overflow:hidden;padding:6px;background:#050505}
+.empty-state{display:flex;align-items:center;flex-direction:column;gap:9px;color:#77736c;text-align:center}
+.empty-icon{width:48px;height:48px;display:grid;place-items:center;margin-bottom:4px;border:1px solid rgba(255,255,255,.1);border-radius:14px;background:rgba(255,255,255,.035);color:#bda477;font-size:22px}
+.empty-state strong{color:#bdb7ad;font-size:12px;font-weight:550}
+.empty-state span{font-size:10px}
+.remote-view{touch-action:none;cursor:default;overscroll-behavior:contain}.remote-view:focus{outline:none}.remote-view:focus-visible{box-shadow:inset 0 0 0 2px rgba(197,166,108,.45)}.remote-view:has(img:not([hidden])){cursor:crosshair}.remote-view img{pointer-events:none}
+.remote-view img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
+.remote-view img[hidden],.empty-state[hidden]{display:none}
+.viewer-footer{height:36px;border-top:1px solid rgba(255,255,255,.06);border-bottom:0}
+.viewer-panel:fullscreen{width:100vw;height:100vh;border:0;border-radius:0;background:#050505}
+.viewer-panel:fullscreen .remote-view{min-height:0}
+.viewer-panel:fullscreen .remote-view img{max-height:calc(100vh - 86px)}
+@media(max-width:900px){.workspace{grid-template-columns:1fr;padding:18px}.connect-panel{order:2}.viewer-panel{order:1;min-height:58vh}.remote-view{min-height:48vh}}
+@media(max-width:520px){.topbar{height:56px;padding:0 16px}.topbar-caption{display:none}.workspace{padding:12px;gap:12px}.connect-panel{padding:20px}.viewer-panel{min-height:52vh}.remote-view{min-height:42vh;padding:8px}.code-row{grid-template-columns:1fr}.code-row button{width:100%}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+
+
+/* Connected session: switch the entire page into a borderless desktop workspace. */
+html,body{height:100%;min-height:100dvh}
+.workspace{width:100%;grid-template-columns:220px minmax(0,1fr);padding:10px;gap:10px}
+.viewer-panel{min-height:calc(100dvh - 68px)}
+.remote-view{min-height:calc(100dvh - 142px)}
+.desktop-mode{overflow:hidden;background:#050505}
+.desktop-mode .app-shell{height:100dvh;min-height:0}
+.desktop-mode .topbar{height:38px;padding:0 14px;background:rgba(10,10,10,.92)}
+.desktop-mode .topbar-caption{display:none}
+.desktop-mode .workspace{width:100%;height:calc(100dvh - 38px);min-height:0;padding:0;display:block}
+.desktop-mode .connect-panel{display:none}
+.desktop-mode .viewer-panel{width:100%;height:100%;min-height:0;border:0;border-radius:0;box-shadow:none;background:#050505}
+.desktop-mode .viewer-toolbar{height:38px;padding:0 12px}
+.desktop-mode .remote-view{flex:1;height:auto;min-height:0;padding:0}
+.desktop-mode .remote-view img{width:100%;height:100%;max-width:none;max-height:none;object-fit:contain}
+.desktop-mode .viewer-footer{height:26px;padding:0 12px}
+.desktop-mode #disconnectButton{height:30px;width:auto;margin:0;padding:0 12px;border-radius:8px;font-size:10px}
+@media(max-width:900px){.workspace{grid-template-columns:1fr}.viewer-panel{min-height:68vh}.remote-view{min-height:58vh}.desktop-mode .remote-view{flex:1;min-height:0;height:auto}}
+@media(max-width:520px){.desktop-mode .topbar{height:36px;padding:0 10px}.desktop-mode .workspace{height:calc(100dvh - 36px)}.desktop-mode .viewer-toolbar{padding:0 9px}.desktop-mode .viewer-title{font-size:10px}.desktop-mode .viewer-actions{gap:6px}.desktop-mode #frameState{display:none}.desktop-mode .remote-view{padding:0}}
+
+/* Keep the connected display as large as possible without distorting its aspect ratio. */
+.desktop-mode .topbar{height:30px;min-height:30px;padding:0 12px}
+.desktop-mode .workspace{height:calc(100dvh - 30px);min-height:0}
+.desktop-mode .viewer-toolbar{height:34px;min-height:34px;padding:0 10px}
+.desktop-mode .viewer-footer{height:22px;min-height:22px;padding:0 10px}
+.desktop-mode .remote-view{min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.desktop-mode .remote-view img{display:block;flex:0 1 auto;width:100%;height:100%;min-width:0;min-height:0;max-width:100%;max-height:100%;object-fit:contain;object-position:center}
+.desktop-mode .viewer-panel:fullscreen .remote-view img{max-height:calc(100dvh - 56px)}
+@media(max-width:520px){
+  .desktop-mode .topbar{height:28px;min-height:28px;padding:0 8px}
+  .desktop-mode .workspace{height:calc(100dvh - 28px)}
+  .desktop-mode .viewer-toolbar{height:32px;min-height:32px;padding:0 8px}
+  .desktop-mode .viewer-footer{height:20px;min-height:20px;padding:0 8px}
+  .desktop-mode .viewer-actions{gap:5px}
+  .desktop-mode .control-button,.desktop-mode .icon-button{height:28px}
+  .desktop-mode .viewer-panel:fullscreen .remote-view img{max-height:calc(100dvh - 52px)}
+}
+
+/* Native desktop shortcut controls remain gated by host-approved remote control. */
+.shortcut-button{height:32px;padding:0 10px;border:1px solid rgba(197,166,108,.25);background:rgba(197,166,108,.07);color:#cdb98f;font-size:10px;font-weight:600}
+.shortcut-button:hover:not(:disabled){background:rgba(197,166,108,.15);filter:none}
+@media(max-width:620px){.viewer-actions{gap:5px}.shortcut-button{height:28px;padding:0 7px;font-size:9px}}

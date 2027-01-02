@@ -62,6 +62,24 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
   if (req.method === "GET" && req.url === "/health") return json(req, res, 200, { ok: true, service: "mirroweb-signaling" });
+  if (req.method === "GET" && req.url === "/api/ice-config") {
+    const authorization = String(req.headers.authorization || "");
+    const suppliedToken = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    const sessionId = suppliedToken && tokenIndex.get(suppliedToken);
+    const session = sessionId && sessions.get(sessionId);
+    if (!session || session.expiresAt <= Date.now() ||
+        (suppliedToken !== session.hostToken && suppliedToken !== session.viewerToken)) {
+      return json(req, res, 401, { error: "authentication_required" });
+    }
+    const iceServers = [{ urls: ["stun:stun.l.google.com:19302"] }];
+    const turnUrls = String(process.env.MIRROWEB_TURN_URLS || "").split(",").map(value => value.trim()).filter(value => /^(turn|turns):/i.test(value));
+    const turnUsername = String(process.env.MIRROWEB_TURN_USERNAME || "");
+    const turnCredential = String(process.env.MIRROWEB_TURN_CREDENTIAL || "");
+    if (turnUrls.length && turnUsername && turnCredential) {
+      iceServers.push({ urls: turnUrls, username: turnUsername, credential: turnCredential });
+    }
+    return json(req, res, 200, { iceServers });
+  }
   if (req.method !== "POST") return json(req, res, 404, { error: "not_found" });
   let body = "";
   for await (const chunk of req) { body += chunk; if (body.length > 4096) return json(req, res, 413, { error: "payload_too_large" }); }
@@ -109,6 +127,30 @@ const server = http.createServer(async (req, res) => {
   return json(req, res, 404, { error: "not_found" });
 });
 
+const MAX_SDP_LENGTH = 256 * 1024;
+const MAX_ICE_CANDIDATE_LENGTH = 8192;
+const isValidDescription = (payload, expectedType) =>
+  payload && typeof payload === "object" && !Array.isArray(payload) &&
+  payload.type === expectedType && typeof payload.sdp === "string" &&
+  payload.sdp.length > 0 && payload.sdp.length <= MAX_SDP_LENGTH &&
+  payload.sdp.startsWith("v=0");
+const isValidIceCandidate = payload =>
+  payload && typeof payload === "object" && !Array.isArray(payload) &&
+  typeof payload.candidate === "string" &&
+  payload.candidate.length <= MAX_ICE_CANDIDATE_LENGTH &&
+  (payload.sdpMid == null || (typeof payload.sdpMid === "string" && payload.sdpMid.length <= 256)) &&
+  (payload.sdpMLineIndex == null || (Number.isInteger(payload.sdpMLineIndex) && payload.sdpMLineIndex >= 0 && payload.sdpMLineIndex <= 65535)) &&
+  (payload.usernameFragment == null || (typeof payload.usernameFragment === "string" && payload.usernameFragment.length <= 256));
+const isAllowedPeerMessage = (role, msg) => {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return false;
+  if (msg.type === "offer") return role === "viewer" && isValidDescription(msg.payload, "offer");
+  if (msg.type === "answer") return role === "host" && isValidDescription(msg.payload, "answer");
+  if (msg.type === "webrtc-error") return role === "host" && msg.payload && typeof msg.payload.message === "string" && msg.payload.message.length <= 512;
+  if (msg.type === "ice") return (role === "host" || role === "viewer") && isValidIceCandidate(msg.payload);
+  if (msg.type === "input") return role === "viewer" && msg.payload && typeof msg.payload === "object" && !Array.isArray(msg.payload);
+  if (msg.type === "control-status") return role === "host" && msg.payload && typeof msg.payload.enabled === "boolean";
+  return false;
+};
 const wss = new WebSocketServer({ noServer: true, maxPayload: 3 * 1024 * 1024 });
 const heartbeat = setInterval(() => {
   for (const client of wss.clients) {
@@ -159,8 +201,7 @@ wss.on("connection", ws => {
       }
       return;
     }
-    if (!["signal", "ice", "offer", "answer", "input", "video"].includes(msg.type)) return;
-    if (role === "viewer" && !["signal", "ice", "offer", "answer", "input"].includes(msg.type)) return;
+    if (!isAllowedPeerMessage(role, msg)) return;
     const peer = session[role === "host" ? "viewer" : "host"];
     if (peer?.readyState === 1) peer.send(JSON.stringify({ type: msg.type, payload: msg.payload }));
   });
